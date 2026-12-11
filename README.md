@@ -13,6 +13,7 @@
 - **Visual 7-Card Sample Hand:** Draws real card-art opening hands from your live edited decklist with London Mulligan (Commander free first mulligan + click-to-bottom), turn-by-turn draws, click-to-play table strip, and a one-line Keepability verdict.
 - **My Saved Decks, 4 Starter Decks & Universal `.txt` Save / Load:** Automatic `localStorage` persistence with **Open**, **Duplicate**, **Save Copy**, and **Delete**, 4 ready-to-explore starter decks (*Raffine, Scheming Seer* 104-card Esper Commander, *Krenko, Mob Boss* Mono-Red Goblins, *Lathril, Blade of the Elves* Golgari Elves, and *Izzet Tempo* 60-Card), plus universal **`Save .txt`** export and **`Load .txt`** file upload / drag-and-drop compatible with Moxfield, Archidekt, MTGO, Arena, and ManaBox.
 - **Buy Cards & Local Game Stores by ZIP Code:** Enter a 5-digit US ZIP code to locate nearby game & hobby shops (Zippopotam + OpenStreetMap Overpass + official Wizards WPN Store Locator & Google Maps links) alongside a live Scryfall USD price breakdown, persisted **Have / Need** checkboxes, and one-click **Copy LGS Shopping List** & **TCGplayer Mass Entry** export.
+- **iPhone 14+ & Mobile Optimized (`390×844` / `430×932`):** iOS safe-area support (`viewport-fit=cover`), `16px` mobile inputs to prevent Safari zoom, thumb-friendly fixed bottom tab bar (`Deck`, `Stats`, `Hand`, `+ Add`), tap-to-inspect **"What It Does"** slide-up Card Detail bottom sheet, 2-column visual card grids, and full-height native-feel sheet modals.
 
 ## Quick Local Usage
 

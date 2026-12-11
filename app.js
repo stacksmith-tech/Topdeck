@@ -1045,6 +1045,7 @@
       return `
         <button type="button" class="start-cmdr-card ${sel ? 'selected' : ''}" data-pick-cmdr="${esc(c.name)}" title="${esc(c.name)}">
           ${cardImageHTML(c, 'card-img', true)}
+          <span class="cmdr-info-btn" role="button" tabindex="0" data-cmdr-info="${esc(c.name)}" title="See what ${esc(c.name)} does" aria-label="Inspect ${esc(c.name)}">i</span>
           ${sel ? '<span class="start-cmdr-check" aria-label="Selected">✓</span>' : ''}
         </button>
       `;
@@ -1546,6 +1547,8 @@
     const tabsEl = document.getElementById('workspace-tabs');
     const countPill = document.getElementById('deck-count-pill');
     const cutBtn = document.getElementById('toggle-cut-mode');
+    const mobileNav = document.getElementById('mobile-bottom-nav');
+    const mobileCutBtn = document.getElementById('btn-mobile-cut-mode');
 
     if (isStart) {
       thumb.hidden = true;
@@ -1555,12 +1558,14 @@
       tabsEl.hidden = true;
       countPill.hidden = true;
       cutBtn.hidden = true;
+      if (mobileNav) mobileNav.hidden = true;
       return;
     }
 
     tabsEl.hidden = false;
     countPill.hidden = false;
     cutBtn.hidden = false;
+    if (mobileNav) mobileNav.hidden = false;
 
     const leadCard = stats.cmdr || deck.mainboard[0];
     if (leadCard) {
@@ -1585,6 +1590,7 @@
 
     document.body.classList.toggle('cut-mode', state.cutMode);
     cutBtn.setAttribute('aria-pressed', String(state.cutMode));
+    if (mobileCutBtn) mobileCutBtn.setAttribute('aria-pressed', String(state.cutMode));
   }
 
   // ==================== VIEW 1: DECK + GUIDED BUILD CHECKLIST ====================
@@ -2366,6 +2372,9 @@
       b.classList.toggle('active', act);
       b.setAttribute('aria-selected', String(act));
     });
+    document.querySelectorAll('#mobile-bottom-nav [data-mobile-view]').forEach(b => {
+      b.classList.toggle('active', b.dataset.mobileView === view);
+    });
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === view));
     const deck = getActiveDeck();
     if (view === 'hand' && deck) renderHand(deck);
@@ -3135,6 +3144,133 @@
     showToast(`Loaded "${newDeck.name}" — ${totalMain} cards (${fmtText}) saved to My Saved Decks!`);
   }
 
+  // ==================== MOBILE CARD DETAIL BOTTOM SHEET (TAP-TO-INSPECT) ====================
+  const sheetState = {
+    card: null,
+    context: null, // 'deck' | 'add' | 'commander'
+    qaIdx: null
+  };
+
+  function isMobileViewport() {
+    return window.innerWidth <= 640 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
+  function openMobileCardSheet(rawCard, context = 'deck', qaIdx = null) {
+    const card = hydrateOracle(rawCard);
+    if (!card) return;
+    hideHoverPopover();
+    sheetState.card = card;
+    sheetState.context = context;
+    sheetState.qaIdx = qaIdx;
+
+    const backdrop = document.getElementById('mobile-card-sheet');
+    backdrop.hidden = false;
+    renderMobileCardSheet();
+  }
+
+  function closeMobileCardSheet() {
+    sheetState.card = null;
+    sheetState.context = null;
+    sheetState.qaIdx = null;
+    const backdrop = document.getElementById('mobile-card-sheet');
+    if (backdrop) backdrop.hidden = true;
+  }
+
+  function renderMobileCardSheet() {
+    const body = document.getElementById('mobile-card-sheet-body');
+    const card = sheetState.card;
+    if (!body || !card) return;
+    const deck = getActiveDeck();
+    const ctx = sheetState.context;
+    const price = getCardPrice(card);
+
+    let actionsHtml = '';
+    if (ctx === 'commander') {
+      actionsHtml = `
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-cta" data-sheet-use-cmdr="${esc(card.name)}">Use as Commander</button>
+        </div>
+      `;
+    } else if (ctx === 'add' && deck) {
+      const existing = deck.mainboard.find(x => x.name.toLowerCase() === card.name.toLowerCase());
+      const curQty = existing ? (existing.qty || 1) : 0;
+      const maxCopies = card.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
+      const atMax = curQty >= maxCopies;
+      actionsHtml = `
+        <div class="sheet-actions">
+          <div class="sheet-actions-row">
+            <button type="button" class="btn btn-primary" data-sheet-add-main="${sheetState.qaIdx}" ${atMax ? 'disabled' : ''}>${atMax ? 'In Deck' : '+ Add to Deck'}</button>
+            <button type="button" class="btn btn-ghost" data-sheet-add-tray="${sheetState.qaIdx}">+ Considering</button>
+          </div>
+        </div>
+      `;
+    } else if (deck) {
+      const liveCard = deck.mainboard.find(c => c.id === card.id)
+        || deck.considering.find(c => c.id === card.id)
+        || card;
+      const inMain = deck.mainboard.some(c => c.id === liveCard.id);
+      const allowMulti = inMain && !liveCard.isCommander && (liveCard.isBasic || deck.format === 'standard60');
+      const maxCopies = liveCard.isBasic ? 99 : 4;
+
+      actionsHtml = `
+        ${allowMulti ? `
+          <div class="qty-row">
+            <span>Copies in Deck</span>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" data-sheet-qty="${esc(liveCard.id)}" data-delta="-1">−</button>
+              <strong style="font-family:var(--font-mono);min-width:22px;text-align:center;">${liveCard.qty || 1}</strong>
+              <button type="button" class="qty-btn" data-sheet-qty="${esc(liveCard.id)}" data-delta="1" ${(liveCard.qty || 1) >= maxCopies ? 'disabled' : ''}>+</button>
+            </div>
+          </div>
+        ` : ''}
+        ${liveCard.type !== 'Land' ? `
+          <div>
+            <div class="preview-tags-label">Role Tags</div>
+            <div class="preview-tags" style="margin-bottom:0;">
+              ${ROLE_TAGS.map(r => `
+                <button type="button" class="role-chip ${(liveCard.tags || []).includes(r) ? 'active' : ''}" data-sheet-role-card="${esc(liveCard.id)}" data-sheet-role="${r}">${r}</button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <div class="sheet-actions">
+          ${liveCard.isCommander
+            ? '<button type="button" class="btn btn-ghost" disabled>Commander in Command Zone</button>'
+            : inMain
+              ? `<button type="button" class="btn" data-sheet-cut="${esc(liveCard.id)}">Move to Considering</button>`
+              : `<button type="button" class="btn btn-primary" data-sheet-restore="${esc(liveCard.id)}">+ Add to Deck</button>`}
+          <button type="button" class="btn btn-buy" data-sheet-buy="${esc(liveCard.id)}">Find Locally / Buy ($${price.toFixed(2)})</button>
+        </div>
+      `;
+    }
+
+    body.innerHTML = `
+      <div class="sheet-grabber-row">
+        <span class="sheet-grabber" aria-hidden="true"></span>
+        <button type="button" class="sheet-close-btn" id="mobile-sheet-close" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-scroll">
+        <div class="sheet-top">
+          <div class="sheet-img-wrap">
+            ${cardImageHTML(card, 'card-img', true)}
+          </div>
+          <div class="sheet-meta">
+            <h3 class="sheet-title">${esc(card.name)}</h3>
+            <div>${renderManaCost(card.cost)}</div>
+            <div class="sheet-type">${esc(card.typeLine || card.type || '')} · MV ${card.cmc}</div>
+            <div class="sheet-badges">
+              ${card.pt ? `<span class="pop-pt">${esc(card.pt)}</span>` : ''}
+              ${price > 0 ? `<span class="subtle-pill">$${price.toFixed(2)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="sheet-oracle">${formatOracleHTML(card.oracle)}</div>
+        ${actionsHtml}
+      </div>
+    `;
+    attachImageFallbacks(body);
+  }
+
   function renderAll() {
     const deck = getActiveDeck();
     if (!deck || state.activeView === 'start') {
@@ -3151,6 +3287,9 @@
       const act = b.dataset.view === state.activeView;
       b.classList.toggle('active', act);
       b.setAttribute('aria-selected', String(act));
+    });
+    document.querySelectorAll('#mobile-bottom-nav [data-mobile-view]').forEach(b => {
+      b.classList.toggle('active', b.dataset.mobileView === state.activeView);
     });
 
     renderDeck(deck, stats);
@@ -3174,6 +3313,87 @@
       state.cutMode = !state.cutMode;
       if (state.cutMode && state.activeView !== 'deck') switchView('deck');
       renderAll();
+    });
+    document.getElementById('btn-mobile-cut-mode').addEventListener('click', () => {
+      state.cutMode = !state.cutMode;
+      renderAll();
+    });
+
+    // Mobile Bottom Tab Bar
+    document.getElementById('mobile-bottom-nav').addEventListener('click', e => {
+      const vBtn = e.target.closest('[data-mobile-view]');
+      if (vBtn) { switchView(vBtn.dataset.mobileView); return; }
+      if (e.target.closest('#mobile-nav-add')) { openQuickAdd(); }
+    });
+
+    // Mobile Card Detail Bottom Sheet events
+    document.getElementById('mobile-card-sheet').addEventListener('click', e => {
+      if (e.target.id === 'mobile-card-sheet' || e.target.closest('#mobile-sheet-close')) {
+        closeMobileCardSheet();
+        return;
+      }
+      const useCmdr = e.target.closest('[data-sheet-use-cmdr]');
+      if (useCmdr) {
+        const name = useCmdr.dataset.sheetUseCmdr;
+        const found = state.startCmdrResults.find(c => c.name === name) || STARTER_COMMANDERS.find(c => c.name === name);
+        if (found) {
+          state.startCmdr = clone(found);
+          if (!state.startNameTouched) document.getElementById('start-deck-name').value = found.name;
+          renderStartScreen();
+          showToast(`Selected ${found.name} as Commander.`);
+        }
+        closeMobileCardSheet();
+        return;
+      }
+      const addMain = e.target.closest('[data-sheet-add-main]');
+      if (addMain) {
+        const deck = getActiveDeck();
+        const card = state.qaResults[Number(addMain.dataset.sheetAddMain)];
+        if (deck && card) {
+          pushUndo();
+          if (addCardToDeck(deck, card, 1, false)) {
+            persistState(); renderAll(); showToast(`Added ${card.name} to deck.`);
+          }
+          renderMobileCardSheet();
+        }
+        return;
+      }
+      const addTray = e.target.closest('[data-sheet-add-tray]');
+      if (addTray) {
+        const deck = getActiveDeck();
+        const card = state.qaResults[Number(addTray.dataset.sheetAddTray)];
+        if (deck && card && !deck.considering.some(x => x.name === card.name)) {
+          pushUndo();
+          deck.considering.unshift({ ...clone(card), qty: 1 });
+          persistState(); renderAll(); showToast(`Added ${card.name} to Considering.`);
+        }
+        closeMobileCardSheet();
+        return;
+      }
+      const qtyBtn = e.target.closest('[data-sheet-qty]');
+      if (qtyBtn) {
+        adjustCardQty(qtyBtn.dataset.sheetQty, Number(qtyBtn.dataset.delta));
+        const d = getActiveDeck();
+        if (d && !d.mainboard.some(c => c.id === qtyBtn.dataset.sheetQty)) closeMobileCardSheet();
+        else renderMobileCardSheet();
+        return;
+      }
+      const roleBtn = e.target.closest('[data-sheet-role]');
+      if (roleBtn) {
+        toggleRoleTag(roleBtn.dataset.sheetRoleCard, roleBtn.dataset.sheetRole);
+        renderMobileCardSheet();
+        return;
+      }
+      const cutBtn = e.target.closest('[data-sheet-cut]');
+      if (cutBtn) { cutCard(cutBtn.dataset.sheetCut); closeMobileCardSheet(); return; }
+      const resBtn = e.target.closest('[data-sheet-restore]');
+      if (resBtn) { restoreCard(resBtn.dataset.sheetRestore); closeMobileCardSheet(); return; }
+      const buyBtn = e.target.closest('[data-sheet-buy]');
+      if (buyBtn) {
+        const cid = buyBtn.dataset.sheetBuy;
+        closeMobileCardSheet();
+        openBuyModal(cid);
+      }
     });
 
     document.getElementById('toggle-notes').addEventListener('change', e => {
@@ -3227,6 +3447,14 @@
     document.getElementById('btn-cmdr-next-text').addEventListener('click', () => pageCommanders(1));
 
     document.getElementById('start-cmdr-grid').addEventListener('click', e => {
+      const infoBtn = e.target.closest('[data-cmdr-info]');
+      if (infoBtn) {
+        e.stopPropagation();
+        const found = state.startCmdrResults.find(c => c.name === infoBtn.dataset.cmdrInfo)
+          || STARTER_COMMANDERS.find(c => c.name === infoBtn.dataset.cmdrInfo);
+        if (found) openMobileCardSheet(found, 'commander');
+        return;
+      }
       const btn = e.target.closest('[data-pick-cmdr]');
       if (!btn) return;
       const found = state.startCmdrResults.find(c => c.name === btn.dataset.pickCmdr);
@@ -3426,7 +3654,14 @@
       if (tile) {
         state.selectedCardId = tile.dataset.cardId;
         const d = getActiveDeck();
-        if (d) renderDeck(d, computeStats(d));
+        if (d) {
+          renderDeck(d, computeStats(d));
+          if (isMobileViewport()) {
+            const c = d.mainboard.find(x => x.id === tile.dataset.cardId)
+              || d.considering.find(x => x.id === tile.dataset.cardId);
+            if (c) openMobileCardSheet(c, 'deck');
+          }
+        }
       }
     });
 
@@ -3437,6 +3672,13 @@
       state.selectedCurveMV = Number(col.dataset.mv);
       const d = getActiveDeck();
       if (d) renderStats(d, computeStats(d));
+    });
+    document.getElementById('curve-preview').addEventListener('click', e => {
+      const thumb = e.target.closest('[data-curve-id]');
+      if (!thumb || !isMobileViewport()) return;
+      const d = getActiveDeck();
+      const c = d && d.mainboard.find(x => x.id === thumb.dataset.curveId);
+      if (c) openMobileCardSheet(c, 'deck');
     });
 
     // Sample Hand View
@@ -3516,11 +3758,23 @@
           renderAll();
           showToast(`Added ${card.name} to Considering.`);
         }
+        return;
+      }
+      const qaRow = e.target.closest('.qa-row[data-qa-idx]');
+      if (qaRow && isMobileViewport()) {
+        const idx = Number(qaRow.dataset.qaIdx);
+        const card = state.qaResults[idx];
+        if (card) openMobileCardSheet(card, 'add', idx);
       }
     });
 
     // Keyboard Shortcuts
     document.addEventListener('keydown', e => {
+      const mobileSheet = document.getElementById('mobile-card-sheet');
+      if (mobileSheet && !mobileSheet.hidden) {
+        if (e.key === 'Escape') { e.preventDefault(); closeMobileCardSheet(); }
+        return;
+      }
       const buyModal = document.getElementById('buy-modal');
       if (buyModal && !buyModal.hidden) {
         if (e.key === 'Escape') { e.preventDefault(); closeBuyModal(); }

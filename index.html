@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c111a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Topdeck — Build a Magic: The Gathering Deck</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='13' width='17' height='15' rx='2.5' fill='%23131a27' stroke='%2364748b' stroke-width='1.5'/%3E%3Crect x='7.5' y='9.5' width='17' height='15' rx='2.5' fill='%231e2a40' stroke='%2394a3b8' stroke-width='1.5'/%3E%3Crect x='10' y='3.5' width='17' height='15' rx='2.5' transform='rotate(-7 18.5 11)' fill='%23e5c07b' stroke='%23f8e5b8' stroke-width='1.5'/%3E%3Cpath d='M18.5 6.8 L19.6 9.7 L22.5 10.8 L19.6 11.9 L18.5 14.8 L17.4 11.9 L14.5 10.8 L17.4 9.7 Z' fill='%230c111a'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
@@ -274,6 +277,7 @@
 
         <div class="controls-right">
           <span class="saved-pill" id="save-status-pill" title="Deck changes are saved automatically">Saved ✓</span>
+          <button type="button" class="btn btn-sm btn-cut mobile-only-btn" id="btn-mobile-cut-mode" aria-pressed="false">Cut Mode</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-export-txt" title="Download universal MTG .txt decklist (Moxfield / Archidekt / MTGO / Arena)">Save .txt</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-import-txt" title="Import an MTG .txt or .dec decklist file">Load .txt</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-save-copy" title="Save a personal copy of this deck">Save Copy</button>
@@ -493,6 +497,31 @@
       <strong>Drop MTG Decklist (.txt / .dec)</strong>
       <span>Compatible with Topdeck, Moxfield, Archidekt, MTGO &amp; Arena</span>
     </div>
+  </div>
+
+  <!-- Mobile Fixed Bottom Tab Bar (<= 640px when in a deck workspace) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile navigation" hidden>
+    <button type="button" class="mbn-btn active" data-mobile-view="deck">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="10" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 4V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span>Deck</span>
+    </button>
+    <button type="button" class="mbn-btn" data-mobile-view="stats">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 16V10M10 16V5M16 16V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Stats</span>
+    </button>
+    <button type="button" class="mbn-btn" data-mobile-view="hand">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="2.5" y="5" width="7" height="10" rx="1.5" transform="rotate(-10 6 10)" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.5" y="5" width="7" height="10" rx="1.5" transform="rotate(10 14 10)" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Hand</span>
+    </button>
+    <button type="button" class="mbn-btn mbn-add" id="mobile-nav-add">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+      <span>+ Add</span>
+    </button>
+  </nav>
+
+  <!-- Mobile Card Detail Bottom Sheet ("What It Does" tap-to-inspect, z-index: 2100) -->
+  <div class="mobile-sheet-backdrop" id="mobile-card-sheet" hidden role="dialog" aria-modal="true" aria-label="Card details">
+    <div class="mobile-sheet" id="mobile-card-sheet-body"></div>
   </div>
 
   <!-- Floating Card Hover Popover (z-index: 2000, above all modals, pointer-events: none) -->
