@@ -3148,20 +3148,22 @@
   const sheetState = {
     card: null,
     context: null, // 'deck' | 'add' | 'commander'
-    qaIdx: null
+    qaIdx: null,
+    cmdrIdx: null
   };
 
   function isMobileViewport() {
-    return window.innerWidth <= 640 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    return window.matchMedia && window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
   }
 
-  function openMobileCardSheet(rawCard, context = 'deck', qaIdx = null) {
+  function openMobileCardSheet(rawCard, context = 'deck', listIdx = null) {
     const card = hydrateOracle(rawCard);
     if (!card) return;
     hideHoverPopover();
     sheetState.card = card;
     sheetState.context = context;
-    sheetState.qaIdx = qaIdx;
+    sheetState.qaIdx = context === 'add' ? listIdx : null;
+    sheetState.cmdrIdx = context === 'commander' ? listIdx : null;
 
     const backdrop = document.getElementById('mobile-card-sheet');
     backdrop.hidden = false;
@@ -3172,8 +3174,45 @@
     sheetState.card = null;
     sheetState.context = null;
     sheetState.qaIdx = null;
+    sheetState.cmdrIdx = null;
     const backdrop = document.getElementById('mobile-card-sheet');
     if (backdrop) backdrop.hidden = true;
+  }
+
+  function stepMobileSheet(delta) {
+    if (sheetState.context === 'commander') {
+      const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+      if (!list.length) return;
+      let idx = sheetState.cmdrIdx;
+      if (idx === null || idx < 0) {
+        idx = list.findIndex(c => c.name === sheetState.card?.name);
+        if (idx === -1) idx = 0;
+      }
+      const next = idx + delta;
+      if (next < 0 || next >= list.length) return;
+      sheetState.cmdrIdx = next;
+      sheetState.card = hydrateOracle(list[next]);
+      const targetPage = Math.floor(next / CMDR_PAGE_SIZE);
+      if (targetPage !== state.startCmdrPage) {
+        state.startCmdrPage = targetPage;
+        renderStartScreen();
+      }
+      renderMobileCardSheet();
+    } else if (sheetState.context === 'add') {
+      const maxVis = Math.min(state.qaDisplayCount, state.qaResults.length);
+      if (!maxVis || sheetState.qaIdx === null) return;
+      const next = sheetState.qaIdx + delta;
+      if (next < 0 || next >= maxVis) return;
+      sheetState.qaIdx = next;
+      sheetState.card = hydrateOracle(state.qaResults[next]);
+      renderMobileCardSheet();
+    }
+  }
+
+  function getCardIdentityColors(card) {
+    if (Array.isArray(card.colors)) return WUBRG_ORDER.filter(c => card.colors.includes(c));
+    const p = countPips(card.cost);
+    return WUBRG_ORDER.filter(c => p[c] > 0);
   }
 
   function renderMobileCardSheet() {
@@ -3183,12 +3222,51 @@
     const deck = getActiveDeck();
     const ctx = sheetState.context;
     const price = getCardPrice(card);
+    const idCols = getCardIdentityColors(card);
+    const identityHtml = idCols.length
+      ? `<span class="sheet-id-pill">ID ${idCols.map(c => renderManaPip(c)).join('')}</span>`
+      : '<span class="sheet-id-pill">Colorless</span>';
+
+    let pagerHtml = '';
+    if (ctx === 'commander') {
+      const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+      let idx = sheetState.cmdrIdx;
+      if (idx === null || idx < 0) idx = list.findIndex(c => c.name === card.name);
+      if (idx >= 0 && list.length > 1) {
+        sheetState.cmdrIdx = idx;
+        const pageStart = state.startCmdrPage * CMDR_PAGE_SIZE;
+        const pageLen = Math.min(CMDR_PAGE_SIZE, list.length - pageStart);
+        const posInPage = idx >= pageStart && idx < pageStart + pageLen ? (idx - pageStart + 1) : (idx + 1);
+        const posTotal = idx >= pageStart && idx < pageStart + pageLen ? pageLen : list.length;
+        pagerHtml = `
+          <div class="sheet-pager">
+            <button type="button" class="btn btn-sm btn-ghost" data-sheet-nav="-1" ${idx <= 0 ? 'disabled' : ''}>← Prev</button>
+            <span class="sheet-pager-pos">${posInPage} / ${posTotal}</span>
+            <button type="button" class="btn btn-sm btn-ghost" data-sheet-nav="1" ${idx >= list.length - 1 ? 'disabled' : ''}>Next →</button>
+          </div>
+        `;
+      }
+    } else if (ctx === 'add') {
+      const maxVis = Math.min(state.qaDisplayCount, state.qaResults.length);
+      if (sheetState.qaIdx !== null && maxVis > 1) {
+        pagerHtml = `
+          <div class="sheet-pager">
+            <button type="button" class="btn btn-sm btn-ghost" data-sheet-nav="-1" ${sheetState.qaIdx <= 0 ? 'disabled' : ''}>← Prev</button>
+            <span class="sheet-pager-pos">${sheetState.qaIdx + 1} / ${maxVis}</span>
+            <button type="button" class="btn btn-sm btn-ghost" data-sheet-nav="1" ${sheetState.qaIdx >= maxVis - 1 ? 'disabled' : ''}>Next →</button>
+          </div>
+        `;
+      }
+    }
 
     let actionsHtml = '';
     if (ctx === 'commander') {
       actionsHtml = `
         <div class="sheet-actions">
-          <button type="button" class="btn btn-cta" data-sheet-use-cmdr="${esc(card.name)}">Use as Commander</button>
+          <div class="sheet-actions-row">
+            <button type="button" class="btn btn-primary" data-sheet-use-cmdr="${esc(card.name)}">Choose as Commander</button>
+            <button type="button" class="btn btn-cta" data-sheet-start-cmdr="${esc(card.name)}">Start Building →</button>
+          </div>
         </div>
       `;
     } else if (ctx === 'add' && deck) {
@@ -3196,10 +3274,13 @@
       const curQty = existing ? (existing.qty || 1) : 0;
       const maxCopies = card.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
       const atMax = curQty >= maxCopies;
+      const addLabel = atMax
+        ? (curQty > 1 ? `In Deck (${curQty}×) ✓` : 'In Deck ✓')
+        : (curQty > 0 ? `+ Add (${curQty}× in deck)` : '+ Add to Deck');
       actionsHtml = `
         <div class="sheet-actions">
           <div class="sheet-actions-row">
-            <button type="button" class="btn btn-primary" data-sheet-add-main="${sheetState.qaIdx}" ${atMax ? 'disabled' : ''}>${atMax ? 'In Deck' : '+ Add to Deck'}</button>
+            <button type="button" class="btn btn-primary" data-sheet-add-main="${sheetState.qaIdx}" ${atMax ? 'disabled' : ''}>${addLabel}</button>
             <button type="button" class="btn btn-ghost" data-sheet-add-tray="${sheetState.qaIdx}">+ Considering</button>
           </div>
         </div>
@@ -3250,6 +3331,7 @@
         <button type="button" class="sheet-close-btn" id="mobile-sheet-close" aria-label="Close">✕</button>
       </div>
       <div class="sheet-scroll">
+        ${pagerHtml}
         <div class="sheet-top">
           <div class="sheet-img-wrap">
             ${cardImageHTML(card, 'card-img', true)}
@@ -3260,7 +3342,8 @@
             <div class="sheet-type">${esc(card.typeLine || card.type || '')} · MV ${card.cmc}</div>
             <div class="sheet-badges">
               ${card.pt ? `<span class="pop-pt">${esc(card.pt)}</span>` : ''}
-              ${price > 0 ? `<span class="subtle-pill">$${price.toFixed(2)}</span>` : ''}
+              ${identityHtml}
+              <span class="subtle-pill">$${price.toFixed(2)}</span>
             </div>
           </div>
         </div>
@@ -3332,6 +3415,11 @@
         closeMobileCardSheet();
         return;
       }
+      const navBtn = e.target.closest('[data-sheet-nav]');
+      if (navBtn) {
+        stepMobileSheet(Number(navBtn.dataset.sheetNav));
+        return;
+      }
       const useCmdr = e.target.closest('[data-sheet-use-cmdr]');
       if (useCmdr) {
         const name = useCmdr.dataset.sheetUseCmdr;
@@ -3343,6 +3431,18 @@
           showToast(`Selected ${found.name} as Commander.`);
         }
         closeMobileCardSheet();
+        return;
+      }
+      const startCmdr = e.target.closest('[data-sheet-start-cmdr]');
+      if (startCmdr) {
+        const name = startCmdr.dataset.sheetStartCmdr;
+        const found = state.startCmdrResults.find(c => c.name === name) || STARTER_COMMANDERS.find(c => c.name === name);
+        if (found) {
+          state.startCmdr = clone(found);
+          if (!state.startNameTouched) document.getElementById('start-deck-name').value = found.name;
+        }
+        closeMobileCardSheet();
+        createNewDeckFromStart();
         return;
       }
       const addMain = e.target.closest('[data-sheet-add-main]');
@@ -3450,20 +3550,36 @@
       const infoBtn = e.target.closest('[data-cmdr-info]');
       if (infoBtn) {
         e.stopPropagation();
-        const found = state.startCmdrResults.find(c => c.name === infoBtn.dataset.cmdrInfo)
-          || STARTER_COMMANDERS.find(c => c.name === infoBtn.dataset.cmdrInfo);
-        if (found) openMobileCardSheet(found, 'commander');
+        const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+        const idx = list.findIndex(c => c.name === infoBtn.dataset.cmdrInfo);
+        const found = idx !== -1 ? list[idx] : STARTER_COMMANDERS.find(c => c.name === infoBtn.dataset.cmdrInfo);
+        if (found) openMobileCardSheet(found, 'commander', idx >= 0 ? idx : null);
         return;
       }
       const btn = e.target.closest('[data-pick-cmdr]');
       if (!btn) return;
-      const found = state.startCmdrResults.find(c => c.name === btn.dataset.pickCmdr);
+      const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+      const idx = list.findIndex(c => c.name === btn.dataset.pickCmdr);
+      const found = idx !== -1 ? list[idx] : STARTER_COMMANDERS.find(c => c.name === btn.dataset.pickCmdr);
       if (!found) return;
+      // Mobile / touch: Tap-to-Preview-Before-Picking!
+      if (isMobileViewport()) {
+        openMobileCardSheet(found, 'commander', idx >= 0 ? idx : null);
+        return;
+      }
+      // Desktop: Direct click-to-select (hover popover already previews on desktop)
       state.startCmdr = clone(found);
       if (!state.startNameTouched) {
         document.getElementById('start-deck-name').value = found.name;
       }
       renderStartScreen();
+    });
+
+    document.getElementById('start-selected-preview').addEventListener('click', () => {
+      if (state.startFormat !== 'commander' || !state.startCmdr) return;
+      const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+      const idx = list.findIndex(c => c.name === state.startCmdr.name);
+      openMobileCardSheet(state.startCmdr, 'commander', idx >= 0 ? idx : null);
     });
 
     document.getElementById('btn-start-building').addEventListener('click', createNewDeckFromStart);

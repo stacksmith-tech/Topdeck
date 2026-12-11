@@ -3207,7 +3207,8 @@ body.cut-mode .row-cut-btn {
   align-items: center;
   justify-content: center;
   position: relative;
-  padding: 10px 14px 4px;
+  min-height: 44px;
+  padding: 8px 14px 4px;
   flex-shrink: 0;
 }
 
@@ -3220,8 +3221,9 @@ body.cut-mode .row-cut-btn {
 
 .sheet-close-btn {
   position: absolute;
-  right: 10px;
-  top: 6px;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -3237,7 +3239,7 @@ body.cut-mode .row-cut-btn {
 
 .sheet-scroll {
   overflow-y: auto;
-  padding: 6px 16px 18px;
+  padding: 4px 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3333,6 +3335,47 @@ body.cut-mode .row-cut-btn {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.sheet-pager {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+}
+
+.sheet-pager .btn {
+  min-height: 44px;
+  min-width: 78px;
+  font-size: 13px;
+}
+
+.sheet-pager-pos {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.sheet-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.start-selected-preview {
+  cursor: pointer;
 }
 
 /* ==================== RESPONSIVE ==================== */
@@ -3636,10 +3679,17 @@ body.cut-mode .row-cut-btn {
   }
 
   .cmdr-info-btn {
-    opacity: 1;
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
+    display: none !important;
+  }
+
+  .qa-row [data-qa-tray] {
+    display: none;
+  }
+
+  .qa-row .btn[data-qa-main] {
+    min-width: 48px;
+    min-height: 38px;
+    padding: 4px 10px;
   }
 
   .cmdr-pager-bar {
