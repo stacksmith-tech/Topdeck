@@ -1,0 +1,42 @@
+# Topdeck
+
+**Topdeck** is a calm, card-art-first Magic: The Gathering deck builder built as a zero-build, self-contained HTML/CSS/JS web app. Browse all legal Commanders and cards via live Scryfall search, build from scratch (`0 → 100` / `0 → 60`), trim bloated lists in Cut Mode, inspect oracle text on hover, check plain-English live hypergeometric mana odds, goldfish real-image opening hands, and find local game stores near your ZIP code.
+
+## Key Features
+
+- **Start Your Deck (All ~3,762 Legal Commanders):** Opens directly on a visual Commander carousel (`‹` / `›` paging) powered by live Scryfall `is:commander` search, W/U/B/R/G/C color filters, sorting (`Popular`, `Name A–Z`, `Mana Value ↑`), `Commander (100)` vs `60-Card` format picker, and optional Paste Decklist import.
+- **Visual Card Grid & `104 → 100` Cut Mode:** Real Scryfall card artwork by default (with hover zoom and `Compact List` toggle), unified single-row Type + Role filter pills (`All`, `Creatures`, `Spells`, `Lands`, `Ramp`, `Removal`, `Draw`), one-click hover `×` Cut Mode into a collapsible Considering Tray with Undo, and a calm right-side Card Preview with editable role tags.
+- **Guided Build Checklist (`0 → 100` / `0 → 60`):** Clickable role targets (`Lands`, `Ramp`, `Draw`, `Removal`, `Core`) that launch color-identity-scoped Scryfall searches, plus one-click `+ Starter Lands` and `+ Sol Ring & Signet`.
+- **Full Live Scryfall Card Search (`+ Add Card` / `/`):** Browses all legal Commander (~25,000+ color-matched options) or 60-Card options immediately on open with `Load More` pagination, sorting (`Popular`, `Mana Value ↑`, `Name A–Z`, `Budget ↑`), role/type chips, singleton/4-copy rules, and offline catalog fallback.
+- **Floating Card Hover Popups ("What It Does"):** Hover any card across the Start screen, `+ Add Card` modal, Deck Grid/List, Considering Tray, Mana Curve, Sample Hand, or Shopping List to see enlarged card art alongside formatted official Scryfall oracle text (with inline SVG mana/tap symbols, P/T or Loyalty, and both faces for MDFCs).
+- **Live Hypergeometric Stats & Mana:** Exact live hypergeometric math displayed as 3 plain-English probability cards (Opening 2–4 lands, Turn 3 land drop, Commander cast-on-curve), interactive Mana Curve bar chart with card previews, and WUBRG Color Balance bars.
+- **Visual 7-Card Sample Hand:** Draws real card-art opening hands from your live edited decklist with London Mulligan (Commander free first mulligan + click-to-bottom), turn-by-turn draws, click-to-play table strip, and a one-line Keepability verdict.
+- **My Saved Decks & 4 Starter Decks:** Automatic `localStorage` persistence with **Open**, **Duplicate**, **Save Copy**, and **Delete**, plus 4 ready-to-explore starter decks (*Raffine, Scheming Seer* 104-card Esper Commander, *Krenko, Mob Boss* Mono-Red Goblins, *Lathril, Blade of the Elves* Golgari Elves, and *Izzet Tempo* 60-Card).
+- **Buy Cards & Local Game Stores by ZIP Code:** Enter a 5-digit US ZIP code to locate nearby game & hobby shops (Zippopotam + OpenStreetMap Overpass + official Wizards WPN Store Locator & Google Maps links) alongside a live Scryfall USD price breakdown, persisted **Have / Need** checkboxes, and one-click **Copy LGS Shopping List** & **TCGplayer Mass Entry** export.
+
+## Quick Local Usage
+
+No build step or package installation is required:
+
+1. **Open directly:** Open `index.html` in any modern browser, **or**
+2. **Serve locally:**
+   ```bash
+   python3 -m http.server 8080
+   ```
+   Then visit [http://localhost:8080](http://localhost:8080).
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `/` or `Cmd/Ctrl + K` | Open `+ Add Card` live Scryfall search |
+| `1`, `2`, `3` | Switch between **Deck**, **Stats & Mana**, and **Sample Hand** |
+| `N` | Go to **Start Your Deck** screen |
+| `←` / `→` | Page through Commanders on **Start Your Deck** |
+| `C` / `V` / `X` / `Z` | Toggle Cut Mode / Toggle Grid vs. List / Cut selected card / Undo |
+| `R` / `M` / `Space` | In Sample Hand: New Hand / Mulligan / Draw Card |
+| `Shift + A` | Toggle inline UX **Sketch Notes** |
+
+## Documentation
+
+- See [ux-spec.md](ux-spec.md) for the full UX & Product Specification, information architecture, wireframes, and design rationale.

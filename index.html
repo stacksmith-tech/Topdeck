@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Topdeck — Build a Magic: The Gathering Deck</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='13' width='17' height='15' rx='2.5' fill='%23131a27' stroke='%2364748b' stroke-width='1.5'/%3E%3Crect x='7.5' y='9.5' width='17' height='15' rx='2.5' fill='%231e2a40' stroke='%2394a3b8' stroke-width='1.5'/%3E%3Crect x='10' y='3.5' width='17' height='15' rx='2.5' transform='rotate(-7 18.5 11)' fill='%23e5c07b' stroke='%23f8e5b8' stroke-width='1.5'/%3E%3Cpath d='M18.5 6.8 L19.6 9.7 L22.5 10.8 L19.6 11.9 L18.5 14.8 L17.4 11.9 L14.5 10.8 L17.4 9.7 Z' fill='%230c111a'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="mode-start">
+  <!-- Clean Single-Row Header -->
+  <header class="header" role="banner">
+    <div class="header-inner">
+      <div class="header-left">
+        <button type="button" class="brand brand-btn" id="brand-home" title="Topdeck — Start a New Deck">
+          <svg class="brand-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+            <defs>
+              <linearGradient id="topdeckGold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f6dfa8" />
+                <stop offset="100%" stop-color="#d4a54d" />
+              </linearGradient>
+            </defs>
+            <rect x="5" y="13" width="17" height="15" rx="2.5" fill="#131a27" stroke="#5b6f8e" stroke-width="1.4" />
+            <rect x="7.5" y="9.5" width="17" height="15" rx="2.5" fill="#1e2a40" stroke="#859bb8" stroke-width="1.4" />
+            <rect x="10" y="3.5" width="17" height="15" rx="2.5" transform="rotate(-7 18.5 11)" fill="url(#topdeckGold)" stroke="#f8e5b8" stroke-width="1.4" />
+            <path d="M18.5 6.8 L19.6 9.7 L22.5 10.8 L19.6 11.9 L18.5 14.8 L17.4 11.9 L14.5 10.8 L17.4 9.7 Z" fill="#0c111a" />
+          </svg>
+          <span class="brand-name">Topdeck</span>
+        </button>
+
+        <span class="header-sep" aria-hidden="true"></span>
+
+        <div class="deck-badge">
+          <img id="header-cmdr-thumb" class="cmdr-thumb" alt="Deck art" hidden />
+          <div class="deck-badge-text">
+            <div class="deck-switcher-row">
+              <select id="deck-switcher" class="deck-switcher" aria-label="Switch deck"></select>
+              <button type="button" class="btn-new-deck" id="open-new-deck" title="Start a new deck from scratch (N)">+ New Deck</button>
+            </div>
+            <div class="deck-sub" id="header-deck-sub">
+              <span id="header-format-label">Build from scratch</span>
+              <span class="dot" id="header-pips-dot" hidden>·</span>
+              <span id="header-pips" class="mana-row" aria-label="Color identity"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 Simple Mode Tabs (Visible when inside a deck) -->
+      <nav class="tabs" id="workspace-tabs" role="tablist" aria-label="Workspace" hidden>
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-view="deck">Deck</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-view="stats">Stats &amp; Mana</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-view="hand">Sample Hand</button>
+      </nav>
+
+      <!-- Minimal Right Controls -->
+      <div class="header-right">
+        <span class="count-pill" id="deck-count-pill" hidden>1 / 100</span>
+
+        <button type="button" class="btn btn-cut" id="toggle-cut-mode" aria-pressed="false" title="Toggle Cut Mode (C)" hidden>
+          Cut Mode
+        </button>
+
+        <label class="notes-toggle" title="Show brief UX sketch notes (Shift+A)">
+          <input type="checkbox" id="toggle-notes" />
+          <span class="toggle-track"><span class="toggle-dot"></span></span>
+          <span>Sketch Notes</span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+
+    <!-- ==================== DEFAULT LANDING: START YOUR DECK ==================== -->
+    <section class="view active" id="view-start" data-view="start" aria-label="Start Your Deck">
+      <aside class="sketch-note">
+        <span class="note-tag">Sketch Note</span>
+        <span><strong>Zero blank-page paralysis:</strong> New brewers land directly on a visual Commander &amp; format picker powered by live Scryfall search, then jump straight into a 1/100 Guided Build Checklist (or open the 104-card Raffine sample deck anytime).</span>
+      </aside>
+
+      <div class="start-hero">
+        <div class="start-top-row">
+          <div>
+            <h1 class="start-title">Start Your Deck</h1>
+            <p class="start-subtitle">Choose a format, pick your Commander with live Scryfall art, and build with real-time mana math.</p>
+          </div>
+
+          <div class="format-switch start-format-switch" id="start-format-switch" role="group" aria-label="Choose format">
+            <button type="button" class="fmt-btn active" data-fmt="commander">Commander (100)</button>
+            <button type="button" class="fmt-btn" data-fmt="standard60">60-Card</button>
+          </div>
+        </div>
+
+        <!-- Commander Picker (Shown when Commander format is selected) -->
+        <div class="start-commander-box" id="start-commander-section">
+          <div class="start-section-bar">
+            <div class="start-section-label">
+              <h2>Choose Your Commander</h2>
+              <span class="selected-cmdr-pill" id="start-selected-cmdr">Selected: Atraxa, Praetors' Voice</span>
+            </div>
+
+            <div class="start-cmdr-controls">
+              <div class="cmdr-color-filters" id="start-cmdr-colors" role="group" aria-label="Filter Commanders by color">
+                <button type="button" class="color-pip-btn" data-cmdr-color="W" title="Include White">W</button>
+                <button type="button" class="color-pip-btn" data-cmdr-color="U" title="Include Blue">U</button>
+                <button type="button" class="color-pip-btn" data-cmdr-color="B" title="Include Black">B</button>
+                <button type="button" class="color-pip-btn" data-cmdr-color="R" title="Include Red">R</button>
+                <button type="button" class="color-pip-btn" data-cmdr-color="G" title="Include Green">G</button>
+                <button type="button" class="color-pip-btn" data-cmdr-color="C" title="Colorless only">C</button>
+              </div>
+
+              <select id="start-cmdr-sort" class="qa-sort-select" aria-label="Sort Commanders">
+                <option value="edhrec">Popular (EDHREC)</option>
+                <option value="name">Name A–Z</option>
+                <option value="cmc">Mana Value ↑</option>
+              </select>
+
+              <div class="cmdr-search-bar start-cmdr-search">
+                <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8.5 3a5.5 5.5 0 1 0 3.47 9.76l3.88 3.89a.75.75 0 1 0 1.06-1.06l-3.89-3.88A5.5 5.5 0 0 0 8.5 3ZM4.5 8.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"/></svg>
+                <input type="text" id="start-cmdr-search" placeholder="Search all Commanders..." autocomplete="off" />
+                <span class="search-status" id="start-cmdr-status"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6-Card Commander Shelf Flanked by Left/Right Pagination Arrows -->
+          <div class="cmdr-shelf-wrap">
+            <button type="button" class="shelf-arrow shelf-prev" id="btn-cmdr-prev" aria-label="Previous Commanders" title="Previous page (←)" disabled>‹</button>
+            <div class="start-cmdr-grid" id="start-cmdr-grid"></div>
+            <button type="button" class="shelf-arrow shelf-next" id="btn-cmdr-next" aria-label="Next Commanders" title="Next page (→)">›</button>
+          </div>
+
+          <div class="cmdr-pager-bar">
+            <span class="cmdr-page-info" id="start-cmdr-page-info">Showing 1–6 of 3,762 legal Commanders</span>
+            <div class="cmdr-pager-btns">
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-cmdr-prev-text" disabled>← Prev</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-cmdr-next-text">Next →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 60-Card Intro Hint (Shown when 60-Card format is selected) -->
+        <div class="start-60-box surface" id="start-60-section" hidden>
+          <h3>60-Card Format (Standard / Modern / Pioneer)</h3>
+          <p>Start with an empty 60-card canvas, a clickable Lands / Core / Spells build checklist, 4-copy deck rules, and live Scryfall card search.</p>
+        </div>
+
+        <!-- Name + Start Building CTA Bar -->
+        <div class="start-action-bar surface">
+          <div class="start-selected-preview" id="start-selected-preview">
+            <img id="start-selected-thumb" class="cmdr-thumb" alt="Selected Commander" />
+            <div>
+              <div class="field-label" style="margin-bottom:2px;">Commander</div>
+              <strong id="start-selected-name-cta">Atraxa, Praetors' Voice</strong>
+            </div>
+          </div>
+
+          <div class="start-name-field">
+            <label class="field-label" for="start-deck-name">Deck Name</label>
+            <input type="text" id="start-deck-name" class="text-input" value="Atraxa, Praetors' Voice" placeholder="Name your deck..." />
+          </div>
+
+          <button type="button" class="btn btn-cta" id="btn-start-building">
+            Start Building →
+          </button>
+        </div>
+
+        <!-- Secondary Shortcuts: Paste List & Open Sample Deck -->
+        <div class="start-secondary-row">
+          <button type="button" class="link-btn" id="toggle-paste-box">Paste a Decklist</button>
+          <span class="dot">·</span>
+          <button type="button" class="link-btn link-gold" id="btn-open-sample">Open Sample Deck (Raffine, 104 cards)</button>
+        </div>
+
+        <!-- Collapsible Inline Paste Decklist Box -->
+        <div class="surface paste-box" id="start-paste-box" hidden>
+          <div class="paste-box-head">
+            <strong>Paste Card Lines (Optional)</strong>
+            <span>Format: <code>1 Sol Ring</code> or <code>4 Lightning Bolt</code> — cards will be imported into your new deck.</span>
+          </div>
+          <textarea id="start-paste-text" class="paste-textarea" rows="4" placeholder="1 Sol Ring&#10;1 Arcane Signet&#10;1 Command Tower&#10;10 Forest"></textarea>
+        </div>
+
+        <!-- My Saved Decks & Starter Decks Shelf (Below the Fold) -->
+        <div class="decks-shelf">
+          <div class="shelf-block" id="my-decks-section">
+            <div class="shelf-block-head">
+              <h2>My Saved Decks <span class="group-count" id="my-decks-count">0</span></h2>
+              <span class="shelf-hint">Saved automatically in your browser</span>
+            </div>
+            <div class="decks-card-grid" id="my-decks-grid"></div>
+          </div>
+
+          <div class="shelf-block">
+            <div class="shelf-block-head">
+              <h2>Starter Decks to Try or Save a Copy</h2>
+              <span class="shelf-hint">Open to explore, or save a personal copy to customize</span>
+            </div>
+            <div class="decks-card-grid" id="starter-decks-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 1: DECK ==================== -->
+    <section class="view" id="view-deck" data-view="deck" aria-label="Deck">
+      <aside class="sketch-note">
+        <span class="note-tag">Sketch Note</span>
+        <span><strong>Build from 0 or trim from 104:</strong> Click any checklist pill to search Scryfall scoped to your Commander's colors, add starter lands in one click, or toggle <em>Cut Mode</em> to trim down to 100.</span>
+      </aside>
+
+      <!-- Calm Cut Bar (Shown when over target, at legal with undo, or Cut Mode is ON) -->
+      <div class="cut-bar" id="cut-bar" hidden>
+        <div class="cut-bar-text">
+          <strong id="cut-bar-title">4 cards over Commander limit (104 / 100)</strong>
+          <span id="cut-bar-sub">Hover any card and click × to move it to Considering — live mana stats update automatically.</span>
+        </div>
+        <div class="cut-bar-actions">
+          <button type="button" class="btn btn-sm btn-ghost" id="undo-btn" hidden>Undo</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="reset-btn">Reset Draft</button>
+        </div>
+      </div>
+
+      <!-- Guided Build Checklist Bar (Shown when deck is under target size: 0 -> 100 or 0 -> 60) -->
+      <div class="build-bar" id="build-bar" hidden>
+        <div class="build-bar-top">
+          <div>
+            <strong id="build-bar-title">Build Checklist · 99 cards left</strong>
+            <span id="build-bar-sub">Click any role pill below to search Scryfall cards that fit your deck.</span>
+          </div>
+          <div class="build-bar-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-starter-lands">+ Starter Lands</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-starter-ramp" hidden>+ Sol Ring &amp; Signet</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-delete-deck" hidden>Delete Deck</button>
+          </div>
+        </div>
+        <div class="checklist-chips" id="checklist-chips"></div>
+      </div>
+
+      <!-- Search, Filters & View Switcher -->
+      <div class="deck-controls">
+        <div class="controls-left">
+          <div class="search-box">
+            <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8.5 3a5.5 5.5 0 1 0 3.47 9.76l3.88 3.89a.75.75 0 1 0 1.06-1.06l-3.89-3.88A5.5 5.5 0 0 0 8.5 3ZM4.5 8.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"/></svg>
+            <input type="text" id="deck-search" placeholder="Filter deck..." aria-label="Filter deck" />
+          </div>
+
+          <button type="button" class="btn btn-add" id="open-quick-add" title="Search Scryfall & add cards (Press /)">
+            + Add Card <kbd>/</kbd>
+          </button>
+        </div>
+
+        <div class="filter-pills" id="filter-pills" role="group" aria-label="Filter cards">
+          <button type="button" class="pill active" data-filter="all">All</button>
+          <button type="button" class="pill" data-filter="creatures">Creatures</button>
+          <button type="button" class="pill" data-filter="spells">Spells</button>
+          <button type="button" class="pill" data-filter="lands">Lands</button>
+          <button type="button" class="pill" data-filter="Ramp">Ramp</button>
+          <button type="button" class="pill" data-filter="Removal">Removal</button>
+          <button type="button" class="pill" data-filter="Draw">Draw</button>
+        </div>
+
+        <div class="controls-right">
+          <span class="saved-pill" id="save-status-pill" title="Deck changes are saved automatically">Saved ✓</span>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-save-copy" title="Save a personal copy of this deck">Save Copy</button>
+          <button type="button" class="btn btn-sm btn-buy" id="btn-open-buy" title="Find local game stores by ZIP & price missing cards">Buy / Local</button>
+          <div class="view-switch" role="group" aria-label="Display style">
+            <button type="button" class="vs-btn active" data-layout="grid">Cards</button>
+            <button type="button" class="vs-btn" data-layout="list">List</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Deck Area + Calm Right Preview Rail -->
+      <div class="deck-layout">
+        <div class="deck-canvas" id="deck-canvas"></div>
+
+        <aside class="preview-rail">
+          <div class="card-panel" id="card-preview"></div>
+
+          <details class="tray-panel" id="tray-details" open>
+            <summary class="tray-summary">
+              <span>Considering Tray</span>
+              <span class="tray-count" id="tray-count">0</span>
+            </summary>
+            <div class="tray-list" id="tray-list"></div>
+          </details>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: STATS & MANA ==================== -->
+    <section class="view" id="view-stats" data-view="stats" aria-label="Stats and Mana">
+      <aside class="sketch-note">
+        <span class="note-tag">Sketch Note</span>
+        <span><strong>Plain-English live hypergeometric math:</strong> Works automatically for any Commander or 60-card brew — updating live as you add cards from scratch or trim down to target size.</span>
+      </aside>
+
+      <div class="stat-cards-grid" id="stat-cards-grid"></div>
+
+      <div class="stats-two-col">
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2 class="surface-title">Mana Curve</h2>
+              <p class="surface-sub">Nonland spells by mana value · Click a bar to preview cards</p>
+            </div>
+            <span class="subtle-pill" id="avg-mv-pill">Avg MV 0.00</span>
+          </div>
+          <div class="curve-chart" id="curve-chart"></div>
+          <div class="curve-preview" id="curve-preview"></div>
+        </div>
+
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2 class="surface-title">Color Balance</h2>
+              <p class="surface-sub">Spell mana pips vs. colored land sources</p>
+            </div>
+            <span class="subtle-pill" id="land-count-pill">0 Lands</span>
+          </div>
+          <div class="color-bars" id="color-bars"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: SAMPLE HAND ==================== -->
+    <section class="view" id="view-hand" data-view="hand" aria-label="Sample Hand">
+      <aside class="sketch-note">
+        <span class="note-tag">Sketch Note</span>
+        <span><strong>Instant cardboard feel:</strong> Draw real 7-card hands directly from your active deck with full card artwork, London Mulligan, and a clear keepability verdict.</span>
+      </aside>
+
+      <div class="hand-toolbar surface">
+        <div class="hand-actions">
+          <button type="button" class="btn btn-primary" id="btn-new-hand">New Hand</button>
+          <button type="button" class="btn" id="btn-mulligan">Mulligan</button>
+          <button type="button" class="btn" id="btn-draw">Draw Card</button>
+        </div>
+
+        <div class="verdict-bar" id="hand-verdict"></div>
+      </div>
+
+      <div class="mull-bar" id="mull-bar" hidden>
+        <span id="mull-bar-text">Select 1 card to put on the bottom of your library.</span>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-mull" disabled>Keep Hand</button>
+      </div>
+
+      <div class="hand-spread" id="hand-spread"></div>
+
+      <div class="surface played-strip" id="played-strip">
+        <div class="played-head">
+          <span class="played-title">On Table</span>
+          <span class="played-meta" id="hand-meta">Turn 0 · Library 0</span>
+        </div>
+        <div class="played-chips" id="played-chips"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL: LIVE SCRYFALL + ADD CARD (/) ==================== -->
+  <div class="modal-backdrop" id="quick-add-modal" hidden role="dialog" aria-modal="true" aria-labelledby="qa-heading">
+    <div class="modal modal-add">
+      <div class="modal-search">
+        <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8.5 3a5.5 5.5 0 1 0 3.47 9.76l3.88 3.89a.75.75 0 1 0 1.06-1.06l-3.89-3.88A5.5 5.5 0 0 0 8.5 3ZM4.5 8.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"/></svg>
+        <input type="text" id="qa-input" placeholder="Search any Magic card on Scryfall (e.g. Cultivate, Rhystic Study, t:land)..." autocomplete="off" />
+        <button type="button" class="icon-close" id="qa-close" aria-label="Close">✕</button>
+      </div>
+      <div class="qa-subbar">
+        <div class="qa-quick-chips" id="qa-quick-chips">
+          <button type="button" class="mini-chip active" data-role-q="All">All</button>
+          <button type="button" class="mini-chip" data-role-q="Ramp">Ramp</button>
+          <button type="button" class="mini-chip" data-role-q="Draw">Draw</button>
+          <button type="button" class="mini-chip" data-role-q="Removal">Removal</button>
+          <button type="button" class="mini-chip" data-role-q="Board Wipes">Board Wipes</button>
+          <button type="button" class="mini-chip" data-role-q="Lands">Lands</button>
+          <button type="button" class="mini-chip" data-role-q="Creatures">Creatures</button>
+          <button type="button" class="mini-chip" data-role-q="Artifacts">Artifacts</button>
+          <button type="button" class="mini-chip" data-role-q="Enchantments">Enchantments</button>
+          <button type="button" class="mini-chip" data-role-q="Instants">Instants</button>
+          <button type="button" class="mini-chip" data-role-q="Sorceries">Sorceries</button>
+        </div>
+      </div>
+      <div class="qa-meta-bar">
+        <span class="qa-total-label" id="qa-total-label">Loading legal cards from Scryfall...</span>
+        <div class="qa-meta-right">
+          <select id="qa-sort" class="qa-sort-select" aria-label="Sort cards">
+            <option value="edhrec">Popular (EDHREC)</option>
+            <option value="cmc">Mana Value ↑</option>
+            <option value="name">Name A–Z</option>
+            <option value="usd">Budget ↑</option>
+          </select>
+          <label class="qa-scope-toggle" id="qa-scope-wrap">
+            <input type="checkbox" id="qa-scope-colors" checked />
+            <span id="qa-scope-label">Match colors</span>
+          </label>
+        </div>
+      </div>
+      <div class="sr-only" id="qa-heading">Add Card</div>
+      <div class="modal-results" id="qa-results"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: BUY & LOCAL GAME STORES ==================== -->
+  <div class="modal-backdrop" id="buy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="buy-heading">
+    <div class="modal modal-buy">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="buy-heading">Buy Cards &amp; Find Local Game Stores</h2>
+          <p class="modal-sub" id="buy-modal-sub">Locate nearby Magic shops by US ZIP code and build your missing-cards shopping list</p>
+        </div>
+        <button type="button" class="icon-close" id="buy-close" aria-label="Close">✕</button>
+      </div>
+
+      <div class="buy-modal-grid">
+        <!-- Left: Local Store Finder by ZIP -->
+        <div class="buy-col buy-stores-col">
+          <h3 class="buy-col-title">Local Game Stores Near You</h3>
+          <form class="zip-form" id="buy-zip-form">
+            <input type="text" id="buy-zip-input" class="text-input zip-input" inputmode="numeric" maxlength="5" placeholder="5-digit US ZIP (e.g. 98101)" aria-label="US ZIP code" />
+            <button type="submit" class="btn btn-primary" id="buy-zip-submit">Find Stores</button>
+          </form>
+          <div class="zip-examples">
+            <span>Try:</span>
+            <button type="button" class="mini-chip" data-zip-preset="98101">98101 Seattle</button>
+            <button type="button" class="mini-chip" data-zip-preset="90210">90210 Beverly Hills</button>
+            <button type="button" class="mini-chip" data-zip-preset="10001">10001 New York</button>
+          </div>
+
+          <div class="zip-location-bar" id="buy-zip-location" hidden></div>
+
+          <div class="zip-official-links" id="buy-official-links" hidden></div>
+
+          <div class="buy-honest-note">
+            <strong>Heads up:</strong> Local game stores don't share one unified live singles inventory API. Use the nearby WPN &amp; Maps links above, then bring or message your <strong>Cards I Need</strong> list to check what's in their display case!
+          </div>
+
+          <div class="stores-list" id="buy-stores-list">
+            <div class="empty-msg" style="padding:18px 12px;">Enter a 5-digit US ZIP code above to locate nearby game &amp; hobby shops.</div>
+          </div>
+        </div>
+
+        <!-- Right: Live Price Breakdown & Shopping List -->
+        <div class="buy-col buy-list-col">
+          <div class="buy-list-header">
+            <h3 class="buy-col-title" id="buy-list-title">Deck Shopping List</h3>
+            <button type="button" class="btn btn-sm btn-ghost" id="buy-show-all-btn" hidden>Show Full Deck</button>
+          </div>
+
+          <div class="buy-totals-row" id="buy-totals-row"></div>
+
+          <div class="buy-export-row">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-copy-lgs">Copy LGS Shopping List</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-copy-tcg">Copy for TCGplayer Mass Entry</button>
+            <a href="https://www.tcgplayer.com/massentry" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost">Open Mass Entry ↗</a>
+          </div>
+
+          <div class="buy-check-controls">
+            <span class="buy-check-hint">Uncheck cards you already own:</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="link-btn" id="btn-need-all">Need All</button>
+              <button type="button" class="link-btn" id="btn-have-all">Have All</button>
+            </div>
+          </div>
+
+          <div class="shopping-list" id="buy-shopping-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Card Hover Popover (z-index: 2000, above all modals, pointer-events: none) -->
+  <div class="card-hover-popover" id="card-hover-popover" hidden role="tooltip" aria-hidden="true"></div>
+
+  <!-- Minimal Toast Region (max 2) -->
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
