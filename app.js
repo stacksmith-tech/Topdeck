@@ -3261,6 +3261,7 @@
     const triggerTxtImport = () => { if (fileInput) fileInput.click(); };
     document.getElementById('btn-export-txt').addEventListener('click', () => exportDeckToTxt(getActiveDeck()));
     document.getElementById('btn-import-txt').addEventListener('click', triggerTxtImport);
+    document.getElementById('btn-hero-upload-txt').addEventListener('click', triggerTxtImport);
     document.getElementById('btn-start-load-txt').addEventListener('click', triggerTxtImport);
     document.getElementById('btn-shelf-load-txt').addEventListener('click', triggerTxtImport);
 

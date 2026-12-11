@@ -531,8 +531,34 @@ body.notes-on .sketch-note {
   color: var(--text-2);
 }
 
+.start-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .start-format-switch {
-  min-width: 280px;
+  min-width: 260px;
+}
+
+.btn-upload-hero {
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(126, 196, 248, 0.5);
+  background: var(--aether-soft);
+  color: #dcf1ff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.btn-upload-hero:hover {
+  background: rgba(126, 196, 248, 0.24);
+  border-color: var(--aether);
+  transform: translateY(-1px);
 }
 
 .start-commander-box {
