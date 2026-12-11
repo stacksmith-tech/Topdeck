@@ -166,9 +166,11 @@
           </button>
         </div>
 
-        <!-- Secondary Shortcuts: Paste List & Open Sample Deck -->
+        <!-- Secondary Shortcuts: Paste List, Load .txt & Open Sample Deck -->
         <div class="start-secondary-row">
           <button type="button" class="link-btn" id="toggle-paste-box">Paste a Decklist</button>
+          <span class="dot">·</span>
+          <button type="button" class="link-btn" id="btn-start-load-txt">Load .txt File</button>
           <span class="dot">·</span>
           <button type="button" class="link-btn link-gold" id="btn-open-sample">Open Sample Deck (Raffine, 104 cards)</button>
         </div>
@@ -187,7 +189,10 @@
           <div class="shelf-block" id="my-decks-section">
             <div class="shelf-block-head">
               <h2>My Saved Decks <span class="group-count" id="my-decks-count">0</span></h2>
-              <span class="shelf-hint">Saved automatically in your browser</span>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="shelf-hint">Saved automatically · Drop a .txt decklist anywhere here</span>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-shelf-load-txt">Load .txt</button>
+              </div>
             </div>
             <div class="decks-card-grid" id="my-decks-grid"></div>
           </div>
@@ -263,6 +268,8 @@
 
         <div class="controls-right">
           <span class="saved-pill" id="save-status-pill" title="Deck changes are saved automatically">Saved ✓</span>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-export-txt" title="Download universal MTG .txt decklist (Moxfield / Archidekt / MTGO / Arena)">Save .txt</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-import-txt" title="Import an MTG .txt or .dec decklist file">Load .txt</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-save-copy" title="Save a personal copy of this deck">Save Copy</button>
           <button type="button" class="btn btn-sm btn-buy" id="btn-open-buy" title="Find local game stores by ZIP & price missing cards">Buy / Local</button>
           <div class="view-switch" role="group" aria-label="Display style">
@@ -468,6 +475,17 @@
           <div class="shopping-list" id="buy-shopping-list"></div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Hidden File Input for Universal MTG .txt / .dec Decklist Import -->
+  <input type="file" id="txt-file-input" accept=".txt,.dec,.mwdeck,.csv,text/plain" hidden />
+
+  <!-- Subtle Drag-and-Drop Overlay for .txt Decklists -->
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-overlay-card">
+      <strong>Drop MTG Decklist (.txt / .dec)</strong>
+      <span>Compatible with Topdeck, Moxfield, Archidekt, MTGO &amp; Arena</span>
     </div>
   </div>
 

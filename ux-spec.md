@@ -59,16 +59,16 @@ Topdeck
 │   ├── Format Toggle: [Commander (100)*] [60-Card]
 │   ├── All Commanders Carousel: Live Scryfall `is:commander` (~3,762) · `‹` / `›` Paging · WUBRGC & Sort
 │   ├── Selected Commander Pill + Auto-Populated Deck Name + Primary [Start Building ->] CTA
-│   ├── Secondary Links: [Paste a Decklist] · [Open Sample Deck (Raffine, 104 cards)]
-│   └── My Decks & Starter Decks Shelf (Saved Decks + 4 Starter Archetypes)
+│   ├── Secondary Links: [Paste a Decklist] · [Load .txt File] · [Open Sample Deck (Raffine, 104 cards)]
+│   └── My Decks & Starter Decks Shelf (Saved Decks + `Load .txt File` + 4 Starter Archetypes)
 └── Active Deck Workspace
     ├── Minimal Top Header
     │   ├── Deck Switcher + `+ New Deck` (Commander Art Thumbnail · Active Deck · Format & Color Pips)
     │   ├── 3 Primary View Tabs:  [1 Deck]  [2 Stats & Mana]  [3 Sample Hand]
     │   └── Right Controls:  [1 / 100 or 104 / 100]  [Cut Mode]  [Sketch Notes (OFF)]
     ├── View 1: Deck          — Quick Search/Add (`/`) · Filter Pills · Guided Build Checklist (< target) ·
-    │                           Toolbar (`Save Copy`, `Saved ✓`, `Buy / Local`) · Visual Card Grid / List ·
-    │                           Considering Tray · Calm Card Preview (`Find Locally / Buy`)
+    │                           Toolbar (`Save Copy`, `Save .txt`, `Load .txt`, `Saved ✓`, `Buy / Local`) ·
+    │                           Visual Card Grid / List · Considering Tray · Calm Card Preview (`Find Locally / Buy`)
     ├── View 2: Stats & Mana  — Mana Curve Bar Chart · WUBRG Pip vs Source Bars ·
     │                           3 Plain-English Live Hypergeometric Probability Cards
     ├── View 3: Sample Hand   — Large 7-Card Real-Image Spread · New Hand / Mulligan / Draw Card ·
@@ -270,6 +270,9 @@ Located cleanly below the Start Your Deck hero (keeping the hero + Commander car
   3. **Lathril, Blade of the Elves** — Golgari Elves Commander Starter (~24 iconic Elves, ramp & lands).
   4. **Izzet Tempo** — 60-Card Modern/Casual Starter (~24 iconic burn, cantrips, tempo creatures & UR lands).
 - Editing any starter deck automatically saves a personal copy under **My Saved Decks**, leaving the original starter clean.
+- **Universal MTG `.txt` Save & Load (Moxfield / Archidekt / MTGO / Arena Compatible):**
+  - **`Save .txt` Download:** Available in the Deck toolbar; exports `<deck-name>.txt` using universal MTG plain-text sections (`// Commander`, `// Deck`, and `// Considering`, omitting `// Commander` on 60-Card decks and `// Considering` when empty) so lists import cleanly across major MTG platforms.
+  - **`Load .txt` Upload & Drag-and-Drop:** Triggered from **`Load .txt File`** on the Start screen / My Saved Decks shelf, **`Load .txt`** in the Deck toolbar, or by dragging and dropping a `.txt` / `.dec` file directly onto the Start screen. A smart universal parser handles standard `1 Sol Ring` / `4x Lightning Bolt` lines, Moxfield/Arena set & collector metadata (`1 Sol Ring (CMM) 410 *F*`), MTGO `SB:` prefixes, and section headers (`Commander`, `Deck`, `Mainboard`, `Sideboard`, `Considering`, `Maybeboard`); derives the deck name and format; resolves cards in batches of ≤75 via Scryfall `/cards/collection` (with local catalog fallback) for art, oracle text, mana costs, and USD prices; saves into **My Saved Decks**; and opens immediately.
 
 ### B. Buy & Local Game Stores Modal (ZIP Lookup + Deck Shopping List)
 Opened via the **`Buy / Local`** button in the Deck toolbar (or **`Find Locally / Buy`** in the right-hand Card Preview for single-card lookup) so the 3 primary tabs remain uncluttered:

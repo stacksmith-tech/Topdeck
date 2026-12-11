@@ -2851,6 +2851,290 @@
       : `Copied LGS shopping list (${needed.length} entries) to clipboard!`);
   }
 
+  // ==================== UNIVERSAL MTG .TXT DECKLIST SAVE & LOAD ====================
+  function buildLocalCardIndex() {
+    const map = new Map();
+    const sources = [
+      ...SAMPLE_RAFFINE_MAINBOARD,
+      ...SAMPLE_RAFFINE_CONSIDERING,
+      ...EXTRA_CATALOG,
+      ...STARTER_COMMANDERS,
+      ...STARTER_KRENKO_MAINBOARD,
+      ...STARTER_LATHRIL_MAINBOARD,
+      ...STARTER_IZZET_MAINBOARD,
+      ...LOCAL_CATALOG
+    ];
+    for (const c of sources) {
+      if (c && c.name && !map.has(c.name.toLowerCase())) {
+        map.set(c.name.toLowerCase(), hydrateOracle(clone(c)));
+      }
+    }
+    return map;
+  }
+
+  function formatDeckAsTxt(deck) {
+    const fmtLabel = deck.format === 'commander' ? 'Commander' : '60-Card';
+    const lines = [`// Topdeck Decklist — ${deck.name} (${fmtLabel})`];
+
+    const cmdr = deck.format === 'commander' ? deck.mainboard.find(c => c.isCommander) : null;
+    if (cmdr) {
+      lines.push('// Commander');
+      lines.push(`1 ${cmdr.name}`);
+      lines.push('');
+    }
+
+    const mainCards = deck.mainboard
+      .filter(c => !c.isCommander)
+      .sort((a, b) => a.type.localeCompare(b.type) || a.cmc - b.cmc || a.name.localeCompare(b.name));
+
+    lines.push('// Deck');
+    mainCards.forEach(c => {
+      lines.push(`${c.qty || 1} ${c.name}`);
+    });
+
+    if (deck.considering && deck.considering.length) {
+      lines.push('');
+      lines.push('// Considering');
+      deck.considering.forEach(c => {
+        lines.push(`${c.qty || 1} ${c.name}`);
+      });
+    }
+
+    return lines.join('\n') + '\n';
+  }
+
+  function exportDeckToTxt(deck) {
+    if (!deck) return;
+    const content = formatDeckAsTxt(deck);
+    const filename = `${slug(deck.name) || 'topdeck-deck'}.txt`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Saved ${filename} (Moxfield / Archidekt / MTGO / Arena compatible)`);
+  }
+
+  function cleanImportedCardName(raw) {
+    let s = raw.trim();
+    // Strip trailing tags like #Commander, *F*, *E*, <foil>, and Moxfield/Arena set+collector suffixes "(CMM) 410" or "[M10]"
+    s = s.replace(/\s+#.*$/, '');
+    s = s.replace(/\s+\*[A-Z]+\*\s*$/gi, '');
+    s = s.replace(/\s+<[^>]+>\s*$/g, '');
+    s = s.replace(/\s+\([A-Za-z0-9]{2,6}\)\s*[A-Za-z0-9★\-]*\s*$/, '');
+    s = s.replace(/\s+\[[A-Za-z0-9]{2,6}\]\s*[A-Za-z0-9★\-]*\s*$/, '');
+    s = s.replace(/\s+\*[A-Z]+\*\s*$/gi, '');
+    return s.trim();
+  }
+
+  function parseUniversalMtgTxt(rawText, filename = '') {
+    let deckName = '';
+    let formatHint = null;
+    let section = 'deck'; // 'commander' | 'deck' | 'considering'
+    const commanderItems = [];
+    const mainItems = [];
+    const consideringItems = [];
+
+    const lines = String(rawText || '').split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      // Topdeck export header: // Topdeck Decklist — Name (Commander)
+      const topdeckMeta = line.match(/^\/\/\s*Topdeck\s+Decklist\s*[—–-]\s*(.+?)(?:\s*\((Commander|60-Card)\))?\s*$/i);
+      if (topdeckMeta) {
+        deckName = topdeckMeta[1].trim();
+        if (topdeckMeta[2]) formatHint = topdeckMeta[2].toLowerCase() === 'commander' ? 'commander' : 'standard60';
+        continue;
+      }
+
+      // Section headers (with or without // or :)
+      const cleanSec = line.replace(/^\/\/\s*/, '').replace(/:$/, '').trim().toLowerCase();
+      if (cleanSec === 'commander' || cleanSec === 'commanders') { section = 'commander'; continue; }
+      if (cleanSec === 'deck' || cleanSec === 'mainboard' || cleanSec === 'main' || cleanSec === 'maindeck') { section = 'deck'; continue; }
+      if (cleanSec === 'considering' || cleanSec === 'sideboard' || cleanSec === 'maybeboard' || cleanSec === 'acquireboard') { section = 'considering'; continue; }
+      if (cleanSec === 'about') { continue; }
+      if (line.startsWith('//') || line.startsWith('#')) continue;
+
+      // MTGO Sideboard prefix: SB: 2 Negate
+      let targetSec = section;
+      let body = line;
+      if (/^SB:\s*/i.test(body)) {
+        targetSec = 'considering';
+        body = body.replace(/^SB:\s*/i, '').trim();
+      }
+
+      const m = body.match(/^(\d+)x?\s+(.+)$/i);
+      const qty = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+      const name = cleanImportedCardName(m ? m[2] : body);
+      if (!name) continue;
+
+      const entry = { qty, name };
+      if (targetSec === 'commander') commanderItems.push(entry);
+      else if (targetSec === 'considering') consideringItems.push(entry);
+      else mainItems.push(entry);
+    }
+
+    if (!deckName && filename) {
+      deckName = filename
+        .replace(/\.[^.]+$/, '')
+        .replace(/[-_]+/g, ' ')
+        .trim()
+        .replace(/\b\w/g, ch => ch.toUpperCase());
+    }
+    if (!deckName) deckName = 'Imported Deck';
+
+    const mainTotal = mainItems.reduce((s, x) => s + x.qty, 0) + commanderItems.reduce((s, x) => s + x.qty, 0);
+    const format = formatHint || (commanderItems.length > 0 || mainTotal > 75 ? 'commander' : 'standard60');
+
+    return { deckName, format, commanderItems, mainItems, consideringItems };
+  }
+
+  async function resolveCardNamesBatch(uniqueNames) {
+    const localIdx = buildLocalCardIndex();
+    const resolved = new Map();
+    const toFetch = [];
+
+    for (const name of uniqueNames) {
+      const key = name.toLowerCase();
+      if (localIdx.has(key)) {
+        resolved.set(key, localIdx.get(key));
+      } else {
+        toFetch.push(name);
+      }
+    }
+
+    // Fetch missing cards from Scryfall /cards/collection in polite batches of <= 75
+    for (let i = 0; i < toFetch.length; i += 75) {
+      const batch = toFetch.slice(i, i + 75);
+      try {
+        const res = await fetch('https://api.scryfall.com/cards/collection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ identifiers: batch.map(name => ({ name })) })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          for (const sc of (json.data || [])) {
+            const card = scryfallToCard(sc);
+            resolved.set(card.name.toLowerCase(), card);
+            if (sc.name) resolved.set(sc.name.toLowerCase(), card);
+            if (sc.card_faces && sc.card_faces[0]) resolved.set(sc.card_faces[0].name.toLowerCase(), card);
+          }
+        }
+      } catch (_) {}
+      if (i + 75 < toFetch.length) await new Promise(r => setTimeout(r, 120));
+    }
+
+    return resolved;
+  }
+
+  async function loadDeckFromTxt(rawText, filename = '') {
+    const parsed = parseUniversalMtgTxt(rawText, filename);
+    const allItems = [...parsed.commanderItems, ...parsed.mainItems, ...parsed.consideringItems];
+    if (!allItems.length) {
+      showToast('No card lines found in that .txt file.');
+      return;
+    }
+
+    showToast(`Loading "${parsed.deckName}" (${allItems.length} entries)...`);
+    const uniqueNames = [...new Set(allItems.map(i => i.name))];
+    const resolvedMap = await resolveCardNamesBatch(uniqueNames);
+
+    const makeCard = (item, isCmdr = false) => {
+      const found = resolvedMap.get(item.name.toLowerCase());
+      const base = found ? clone(found) : {
+        id: slug(item.name),
+        name: item.name,
+        cost: '',
+        cmc: 0,
+        type: 'Spell',
+        typeLine: 'Card',
+        oracle: '',
+        pt: '',
+        usd: 0,
+        colors: [],
+        tags: ['Synergy']
+      };
+      base.qty = isCmdr ? 1 : item.qty;
+      if (isCmdr) base.isCommander = true;
+      else delete base.isCommander;
+      return base;
+    };
+
+    const newDeck = {
+      id: `deck-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: parsed.deckName,
+      format: parsed.format,
+      targetSize: parsed.format === 'commander' ? 100 : 60,
+      colors: [],
+      isSample: false,
+      ownedNames: [],
+      updatedAt: Date.now(),
+      mainboard: [],
+      considering: []
+    };
+
+    // Add Commander first if present
+    if (parsed.commanderItems.length) {
+      const cmdrCard = makeCard(parsed.commanderItems[0], true);
+      newDeck.mainboard.push(cmdrCard);
+      newDeck.colors = WUBRG_ORDER.filter(c => (cmdrCard.colors || []).includes(c));
+    }
+
+    // Merge mainboard entries cleanly
+    for (const item of parsed.mainItems) {
+      const card = makeCard(item, false);
+      const existing = newDeck.mainboard.find(c => c.name.toLowerCase() === card.name.toLowerCase());
+      if (existing) {
+        if (!existing.isCommander) existing.qty = (existing.qty || 1) + item.qty;
+      } else {
+        newDeck.mainboard.push(card);
+      }
+    }
+
+    // Merge considering / sideboard entries cleanly
+    for (const item of parsed.consideringItems) {
+      const card = makeCard(item, false);
+      const existing = newDeck.considering.find(c => c.name.toLowerCase() === card.name.toLowerCase());
+      if (existing) existing.qty = (existing.qty || 1) + item.qty;
+      else newDeck.considering.push(card);
+    }
+
+    // Infer deck colors if not set by Commander
+    if (!newDeck.colors.length) {
+      const colSet = new Set();
+      newDeck.mainboard.forEach(c => {
+        (c.colors || []).forEach(col => colSet.add(col));
+        Object.entries(countPips(c.cost)).forEach(([k, v]) => { if (v > 0) colSet.add(k); });
+      });
+      newDeck.colors = WUBRG_ORDER.filter(c => colSet.has(c));
+    }
+
+    state.decks.unshift(newDeck);
+    state.activeDeckId = newDeck.id;
+    state.activeView = 'deck';
+    state.filter = 'all';
+    state.search = '';
+    state.cutMode = false;
+    state.undoStack = [];
+    state.selectedCardId = newDeck.mainboard[0]?.id || null;
+    document.getElementById('deck-search').value = '';
+    document.querySelectorAll('#filter-pills .pill').forEach(p => p.classList.toggle('active', p.dataset.filter === 'all'));
+
+    persistState();
+    renderAll();
+    dealHand(0);
+
+    const totalMain = newDeck.mainboard.reduce((s, c) => s + (c.qty || 1), 0);
+    const fmtText = newDeck.format === 'commander' ? 'Commander' : '60-Card';
+    showToast(`Loaded "${newDeck.name}" — ${totalMain} cards (${fmtText}) saved to My Saved Decks!`);
+  }
+
   function renderAll() {
     const deck = getActiveDeck();
     if (!deck || state.activeView === 'start') {
@@ -2970,6 +3254,62 @@
       if (dupBtn) { duplicateDeck(dupBtn.dataset.dupDeck, false); return; }
       const delBtn = e.target.closest('[data-del-deck]');
       if (delBtn) { deleteDeckById(delBtn.dataset.delDeck); return; }
+    });
+
+    // Universal MTG .txt Save & Load + Drag-and-Drop
+    const fileInput = document.getElementById('txt-file-input');
+    const triggerTxtImport = () => { if (fileInput) fileInput.click(); };
+    document.getElementById('btn-export-txt').addEventListener('click', () => exportDeckToTxt(getActiveDeck()));
+    document.getElementById('btn-import-txt').addEventListener('click', triggerTxtImport);
+    document.getElementById('btn-start-load-txt').addEventListener('click', triggerTxtImport);
+    document.getElementById('btn-shelf-load-txt').addEventListener('click', triggerTxtImport);
+
+    fileInput.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        await loadDeckFromTxt(text, file.name);
+      } catch (_) {
+        showToast('Could not read that file.');
+      } finally {
+        fileInput.value = '';
+      }
+    });
+
+    // Drag-and-drop .txt / .dec onto Start Screen
+    const dropOverlay = document.getElementById('drop-overlay');
+    let dragDepth = 0;
+    window.addEventListener('dragenter', e => {
+      if (state.activeView !== 'start') return;
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      dragDepth += 1;
+      dropOverlay.hidden = false;
+    });
+    window.addEventListener('dragover', e => {
+      if (state.activeView !== 'start') return;
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    window.addEventListener('dragleave', () => {
+      if (dragDepth > 0) dragDepth -= 1;
+      if (dragDepth === 0) dropOverlay.hidden = true;
+    });
+    window.addEventListener('drop', async e => {
+      if (state.activeView !== 'start') return;
+      e.preventDefault();
+      dragDepth = 0;
+      dropOverlay.hidden = true;
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        await loadDeckFromTxt(text, file.name);
+      } catch (_) {
+        showToast('Could not read dropped decklist file.');
+      }
     });
 
     // Deck Toolbar: Save Copy & Buy / Local
