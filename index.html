@@ -70,6 +70,10 @@
           <span class="toggle-track"><span class="toggle-dot"></span></span>
           <span>Sketch Notes</span>
         </label>
+
+        <button type="button" class="btn-auth" id="btn-auth" aria-label="Sign In or Create Account" title="Sign in or create an account to sync decks &amp; history">
+          <span>Sign In</span>
+        </button>
       </div>
     </div>
   </header>
@@ -558,13 +562,27 @@
       <div class="history-footer">
         <div class="history-account-badge">
           <span class="history-sync-dot" aria-hidden="true"></span>
-          <span>Local · Account-ready v2 schema</span>
+          <span id="history-account-badge-text">Local · Account-ready v2 schema</span>
         </div>
         <div class="history-footer-actions">
           <button type="button" class="btn btn-sm btn-ghost" id="btn-backup-json" title="Download all saved decks and full snapshot history as JSON">Backup JSON</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-import-json" title="Restore or transfer decks and snapshot history from a Topdeck JSON backup">Import JSON</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ACCOUNT, EMAIL VERIFICATION & CLOUD SYNC ==================== -->
+  <div class="modal-backdrop" id="auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="auth-heading">
+    <div class="modal modal-auth">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="auth-heading">Sign In to Topdeck</h2>
+          <p class="modal-sub" id="auth-modal-sub">Free email-verified cloud sync for your decks, snapshots &amp; preferences</p>
+        </div>
+        <button type="button" class="icon-close" id="auth-close" aria-label="Close">✕</button>
+      </div>
+      <div class="auth-modal-body" id="auth-modal-body"></div>
     </div>
   </div>
 
@@ -614,5 +632,7 @@
 
   <script src="starters-data.js"></script>
   <script src="app.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="auth.js"></script>
 </body>
 </html>

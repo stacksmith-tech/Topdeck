@@ -1108,9 +1108,17 @@
     }
   };
 
-  function persistState() {
+  function getOwnedMap() {
+    const ownedMap = {};
+    state.decks.forEach(d => {
+      if (Array.isArray(d.ownedNames) && d.ownedNames.length) ownedMap[d.id] = [...d.ownedNames];
+    });
+    return ownedMap;
+  }
+
+  function persistState(options = {}) {
     const active = getActiveDeck();
-    if (active && !active.isSample) {
+    if (active && !active.isSample && !options.preserveTimestamp) {
       active.updatedAt = toIsoTime();
       cacheDeckCards(active);
     }
@@ -1121,15 +1129,21 @@
         activeDeckId: state.activeDeckId
       }));
       saveCardMetaCache();
-      const ownedMap = {};
-      state.decks.forEach(d => {
-        if (Array.isArray(d.ownedNames) && d.ownedNames.length) ownedMap[d.id] = d.ownedNames;
-      });
-      localStorage.setItem(OWNED_STORAGE_KEY, JSON.stringify(ownedMap));
+      localStorage.setItem(OWNED_STORAGE_KEY, JSON.stringify(getOwnedMap()));
     } catch (_) {}
     const pill = document.getElementById('save-status-pill');
     if (pill) {
-      pill.textContent = active && active.isSample ? 'Starter' : 'Saved ✓';
+      pill.textContent = active && active.isSample
+        ? 'Starter'
+        : (active && active.syncState === 'synced' ? 'Synced ✓' : 'Saved ✓');
+    }
+    if (!options.silentSync && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('topdeck:state-changed', {
+        detail: {
+          reason: options.reason || 'persist',
+          deletedDeckId: options.deletedDeckId || null
+        }
+      }));
     }
   }
 
@@ -1203,7 +1217,7 @@
       state.activeDeckId = null;
       state.activeView = 'start';
     }
-    persistState();
+    persistState({ reason: 'delete', deletedDeckId: removed.id });
     renderAll();
     showToast(`Deleted "${removed.name}".`);
   }
@@ -1982,7 +1996,7 @@
     state.decks = state.decks.filter(d => d.id !== deck.id);
     state.activeDeckId = null;
     state.activeView = 'start';
-    persistState();
+    persistState({ reason: 'delete', deletedDeckId: deck.id });
     renderAll();
     showToast(`Deleted "${deck.name}".`);
   }
@@ -2593,7 +2607,7 @@
         const bInfo = evaluateCommanderBracket(deck);
         bracketPill.hidden = false;
         bracketPill.className = `bracket-pill b${bInfo.level}`;
-        bracketPill.textContent = `B${bInfo.level} · ${bInfo.meta.name}`;
+        bracketPill.innerHTML = `<span class="bp-code">B${bInfo.level}</span><span class="bp-sep"> · </span><span class="bp-name">${esc(bInfo.meta.name)}</span>`;
         bracketPill.title = `${bInfo.whyText} Click to inspect Official Commander Bracket breakdown.`;
       } else {
         bracketPill.hidden = true;
@@ -2629,7 +2643,11 @@
   // ==================== VIEW 1: DECK + GUIDED BUILD CHECKLIST ====================
   function renderDeck(deck, stats) {
     const savePill = document.getElementById('save-status-pill');
-    if (savePill) savePill.textContent = deck.isSample ? 'Starter' : 'Saved ✓';
+    if (savePill) {
+      savePill.textContent = deck.isSample
+        ? 'Starter'
+        : (deck.syncState === 'synced' ? 'Synced ✓' : 'Saved ✓');
+    }
     const histBtn = document.getElementById('btn-open-history');
     const histBadge = document.getElementById('history-badge');
     if (histBtn && histBadge) {
@@ -3833,6 +3851,9 @@
     const reqId = ++state.buy.reqId;
     state.buy.zip = zip;
     try { localStorage.setItem(ZIP_STORAGE_KEY, zip); } catch (_) {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('topdeck:state-changed', { detail: { reason: 'zip' } }));
+    }
     document.getElementById('buy-zip-input').value = zip;
     state.buy.storesStatus = 'loading';
     state.buy.stores = [];
@@ -4667,15 +4688,19 @@
     return {
       schemaVersion: DECK_SCHEMA_VERSION,
       exportedAt: toIsoTime(),
-      ownerId: null,
-      syncState: 'local',
+      ownerId: decksOut[0]?.ownerId ?? null,
+      syncState: decksOut.some(d => d.syncState === 'synced') ? 'synced' : 'local',
       source: 'topdeck-web',
       decks: decksOut,
+      preferences: {
+        zip: state.buy.zip || '',
+        owned: getOwnedMap()
+      },
       cardCache: clone(cardMetaCache)
     };
   }
 
-  function importAccountTransferPayload(rawPayload) {
+  function importAccountTransferPayload(rawPayload, options = {}) {
     const payload = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
     if (!payload || !Array.isArray(payload.decks)) {
       throw new Error('Invalid Topdeck JSON backup: missing decks array.');
@@ -4710,13 +4735,57 @@
       lastImportedId = incoming.id;
     });
 
-    if (lastImportedId && (!state.activeDeckId || state.activeView === 'start')) {
+    if (payload.preferences && typeof payload.preferences === 'object') {
+      applyAccountPreferences(payload.preferences, { silentSync: true });
+    }
+
+    if (!options.preserveActiveView && lastImportedId && (!state.activeDeckId || state.activeView === 'start')) {
       state.activeDeckId = lastImportedId;
     }
-    persistState();
+    persistState({ silentSync: Boolean(options.silentSync), preserveTimestamp: Boolean(options.silentSync) });
     renderAll();
     renderHistoryModal();
     return { imported, updated, totalDecks: state.decks.filter(d => !d.isSample).length };
+  }
+
+  function stampAccountOwnership(ownerId, syncState = 'synced') {
+    const userDecks = state.decks.filter(d => !d.isSample);
+    userDecks.forEach(d => {
+      d.ownerId = ownerId || null;
+      d.syncState = syncState || (ownerId ? 'synced' : 'local');
+    });
+    persistState({ silentSync: true, preserveTimestamp: true });
+    renderAll();
+    renderHistoryModal();
+    return userDecks.length;
+  }
+
+  function getAccountPreferences() {
+    return {
+      zip: state.buy.zip || '',
+      owned: getOwnedMap()
+    };
+  }
+
+  function applyAccountPreferences(prefs, options = {}) {
+    if (!prefs || typeof prefs !== 'object') return;
+    if (typeof prefs.zip === 'string' && prefs.zip.trim()) {
+      const cleanZip = prefs.zip.replace(/\D/g, '').slice(0, 5);
+      if (cleanZip.length === 5) {
+        state.buy.zip = cleanZip;
+        try { localStorage.setItem(ZIP_STORAGE_KEY, cleanZip); } catch (_) {}
+      }
+    }
+    if (prefs.owned && typeof prefs.owned === 'object') {
+      state.decks.forEach(d => {
+        if (Array.isArray(prefs.owned[d.id])) {
+          d.ownedNames = Array.from(new Set([...(d.ownedNames || []), ...prefs.owned[d.id]]));
+        }
+      });
+    }
+    if (!options.silentSync) {
+      persistState({ silentSync: true, preserveTimestamp: true });
+    }
   }
 
   function downloadBackupJson() {
@@ -4738,7 +4807,12 @@
     window.TopdeckAccountTransfer = {
       schemaVersion: DECK_SCHEMA_VERSION,
       exportPayload: buildAccountTransferPayload,
-      importPayload: importAccountTransferPayload
+      importPayload: importAccountTransferPayload,
+      stampOwnership: stampAccountOwnership,
+      getPreferences: getAccountPreferences,
+      applyPreferences: applyAccountPreferences,
+      getUserDeckCount: () => state.decks.filter(d => !d.isSample).length,
+      showToast
     };
     window.TopdeckBrackets = {
       evaluate: evaluateCommanderBracket,

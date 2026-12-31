@@ -65,7 +65,7 @@ Topdeck
     ├── Minimal Top Header
     │   ├── Deck Switcher + `+ New Deck` (Commander Art Thumbnail · Active Deck · Format & Color Pips)
     │   ├── 3 Primary View Tabs:  [1 Deck]  [2 Stats & Mana]  [3 Sample Hand]
-    │   └── Right Controls:  [1 / 100 or 104 / 100]  [B2 · Core]  [Cut Mode]  [Sketch Notes (OFF)]
+    │   └── Right Controls:  [1 / 100 or 104 / 100]  [B2 · Core]  [Cut Mode]  [Sketch Notes]  [Sign In]
     ├── View 1: Deck          — Quick Search/Add (`/` with `✨ Suggested` Synergy + Deck Gaps) · Filter Pills ·
     │                           Guided Build Checklist (< target) · Toolbar (`Save Copy`, `History`, `Save .txt`,
     │                           `Load .txt`, `Saved ✓`, `Buy / Local`) · Visual Card Grid / List · Considering · Preview
@@ -74,7 +74,7 @@ Topdeck
     │                           Official Commander Brackets (1–5) Meter & Rule 0 Breakdown
     ├── View 3: Sample Hand   — Large 7-Card Real-Image Spread · New Hand / Mulligan / Draw Card ·
     │                           One-Line Keepability Verdict
-    └── Overlays: Buy & Local Game Stores Modal · Deck History & Snapshots Modal (`#history-modal`)
+    └── Overlays: Buy & Local Game Stores · Deck History (`#history-modal`) · Account & Sync (`#auth-modal`)
 ```
 
 ---
@@ -361,6 +361,17 @@ Opened via the **`History`** button in the Deck toolbar (showing a subtle live c
 - **Automatic `v1` Baseline & Live Uncommitted Diff:** A `v1` baseline snapshot is recorded automatically when creating a deck from scratch, cloning/editing a Precon or Starter, importing `.txt`, or migrating an existing saved deck. Any subsequent add/cut/restore surfaces live `+ Added` / `- Removed` counts in the toolbar badge and Save Snapshot bar.
 - **Safe Append-Only 1-Click Restore:** Clicking **`Restore This Version`** auto-saves any uncommitted edits first (`"Auto-save before restore"`), restores the chosen version cleanly with full artwork/oracle/USD hydration, and appends a `"Restored from vX"` entry—ensuring zero accidental data loss. Diff rows support `#card-hover-popover` on desktop and `#mobile-card-sheet` on touch devices (`92dvh` full-width bottom sheet on `≤ 640px` with `16px` note input to prevent iOS Safari zoom).
 - **Cross-Device & Future Account Transfer:** Exposes `window.TopdeckAccountTransfer` (`exportPayload` / `importPayload`) alongside **`Backup JSON`** / **`Import JSON`** buttons in the History footer so players can move decks + full history across devices today and claim local decks cleanly once user accounts launch.
+
+### D. Accounts, Email Verification & Cloud Sync (Supabase Free Tier)
+Adds real optional accounts, built-in email verification, and cross-device cloud deck/history sync powered by **Supabase** (`supabase/schema.sql` + `SUPABASE_SETUP.md`), while preserving full offline/guest usability with zero setup friction:
+
+- **Minimal Header Entry (`#btn-auth`):** A compact **`Sign In`** button in the top header (switching to a sleek user initial/avatar pill + live sync dot when signed in) keeps Desktop `1440×900` strictly single-row and iPhone `390×844` zero-overflow.
+- **Account Modal / Mobile Bottom Sheet (`#auth-modal`):** Centered sleek card on desktop and `92dvh` full-width bottom sheet on `≤ 640px` (`16px` inputs to prevent iOS Safari auto-zoom, `≥ 44px` tap targets) supporting:
+  - **Create Account (`signUp`) → Verify Your Email:** Enforces min 6-char password, passes `emailRedirectTo`, displays a dedicated **Verify Your Email** panel with **`Resend Verification Email`**, and automatically detects returning from the verification link via `onAuthStateChange`.
+  - **Log In (`signInWithPassword`) & Forgot Password (`resetPasswordForEmail`):** Inline error handling (offering 1-click Resend Verification for unconfirmed emails) plus password reset.
+  - **Signed-In Account Panel:** Displays verified email, cloud sync status, manual **`Sync Now`** trigger, and **`Sign Out`** back to local guest mode.
+- **Automatic Local → Cloud Transfer & Merge (`topdeck_decks` & `topdeck_preferences`):** On verified sign-in, reads `window.TopdeckAccountTransfer.exportPayload()` (all `schemaVersion: 2` decks + full `history` + `zip` + `owned`), stamps `ownerId: user.id` and `syncState: "synced"`, merges with cloud rows in `public.topdeck_decks` (newest `updatedAt` wins per `deck_id`), upserts decks and `public.topdeck_preferences` under strict `auth.uid() = user_id` Row Level Security, and runs debounced (~1.2s) background sync on future edits.
+- **Lazy SDK Loading & Local Demo Account Fallback:** Only dynamically loads `@supabase/supabase-js@2` when `supabase-config.js` has non-empty `url` and `anonKey` (0 console errors / 0 extra requests when unconfigured). When unconfigured, `#auth-modal` displays a clear setup banner pointing to `SUPABASE_SETUP.md` plus a **`Try Local Demo Account`** mode simulating Sign Up → 6-digit verification code → local deck transfer → signed-in Account Panel.
 
 ---
 
