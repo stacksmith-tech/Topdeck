@@ -14,6 +14,6 @@
    offers a local Demo Account Preview inside the Sign In modal.
    ========================================================================== */
 window.TOPDECK_SUPABASE_CONFIG = {
-  url: "",
-  anonKey: ""
+  url: "https://jumsbgjxerzdhznapihu.supabase.co",
+  anonKey: "sb_publishable_Wv9boktrl7u4yzZcQDtnSQ_2N03o3sa"
 };
