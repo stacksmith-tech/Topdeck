@@ -65,15 +65,16 @@ Topdeck
     ├── Minimal Top Header
     │   ├── Deck Switcher + `+ New Deck` (Commander Art Thumbnail · Active Deck · Format & Color Pips)
     │   ├── 3 Primary View Tabs:  [1 Deck]  [2 Stats & Mana]  [3 Sample Hand]
-    │   └── Right Controls:  [1 / 100 or 104 / 100]  [Cut Mode]  [Sketch Notes (OFF)]
+    │   └── Right Controls:  [1 / 100 or 104 / 100]  [B2 · Core]  [Cut Mode]  [Sketch Notes (OFF)]
     ├── View 1: Deck          — Quick Search/Add (`/` with `✨ Suggested` Synergy + Deck Gaps) · Filter Pills ·
-    │                           Guided Build Checklist (< target) · Toolbar (`Save Copy`, `Save .txt`, `Load .txt`,
-    │                           `Saved ✓`, `Buy / Local`) · Visual Card Grid / List · Considering Tray · Card Preview
+    │                           Guided Build Checklist (< target) · Toolbar (`Save Copy`, `History`, `Save .txt`,
+    │                           `Load .txt`, `Saved ✓`, `Buy / Local`) · Visual Card Grid / List · Considering · Preview
     ├── View 2: Stats & Mana  — Mana Curve Bar Chart · WUBRG Pip vs Source Bars ·
-    │                           3 Plain-English Live Hypergeometric Probability Cards
+    │                           3 Plain-English Live Hypergeometric Probability Cards ·
+    │                           Official Commander Brackets (1–5) Meter & Rule 0 Breakdown
     ├── View 3: Sample Hand   — Large 7-Card Real-Image Spread · New Hand / Mulligan / Draw Card ·
     │                           One-Line Keepability Verdict
-    └── Overlay: Buy & Local Game Stores Modal (ZIP Store Finder + Scryfall USD Have/Need Shopping List)
+    └── Overlays: Buy & Local Game Stores Modal · Deck History & Snapshots Modal (`#history-modal`)
 ```
 
 ---
@@ -161,6 +162,29 @@ Topdeck
   $$P(X \ge k) = 1 - \sum_{i=0}^{k-1} \frac{\binom{K}{i}\binom{N-K}{n-i}}{\binom{N}{n}}$$
   using active library size $N = \text{Mainboard} - 1$ (Commander starts in the Command Zone) and Commander multiplayer Turn-1 draw ($n = 7 + t$). Cutting from `104 → 100` visibly improves all three percentages in real time.
 - **Simple Mana Curve + Color Balance:** Two clean, generous charts side-by-side—a classic MV 1–6+ bar chart and paired WUBRG pip-share vs. source bars—easy to read in 3 seconds.
+
+#### Official Commander Brackets (1–5) Panel (Commander Decks Only)
+Accessible via a compact, color-coded clickable pill in the workspace header/toolbar (e.g., **`B2 · Core`**, **`B3 · Upgraded`**, **`B4 · Optimized`**, **`B5 · cEDH`** — hidden on 60-Card decks) that jumps directly to this panel in **Stats & Mana**:
+
+```text
++---------------------------------------------------------------------------------------------------+
+| OFFICIAL COMMANDER BRACKET    Intent: [ B1 Exhibition | Auto (B2-B4)* | B5 cEDH ]  [Copy Rule 0]  |
++---------------------------------------------------------------------------------------------------+
+| [ 1 Exhibition ] -- [ 2 Core* ] -- [ 3 Upgraded ] -- [ 4 Optimized ] -- [ 5 cEDH ]                |
+| Why Bracket 2 (Core): Matches modern Commander precon power — 0 Game Changers, 0 Mass Land        |
+| Denial, 0 Extra Turns, 0 2-Card Infinite Combos. (Typical pace: Turn 8-10+)                       |
++---------------------------------------------------------------------------------------------------+
+| Game Changers (59 official Scryfall list) | 0   | Limit: 0 (B1/B2) · 1-3 (B3) · 4+ (B4+)          |
+| Mass Land Denial (MLD)                    | 0   | Limit: 0 (B1-B3) · 1+ (B4+)                     |
+| Extra Turns                               | 0   | Limit: 0 (B1) · 1-2 no chaining (B2/B3) · 3+ B4 |
+| 2-Card Infinite Combos                    | 0   | Limit: 0 (B1/B2) · Late-game (B3) · Early (B4+) |
+| Nonland Tutors                            | 0   | Transparent count + card chips for Rule 0       |
++---------------------------------------------------------------------------------------------------+
+```
+
+- **Live Official Calculation:** Evaluates the active Commander deck against the complete **59-card official Scryfall `is:gamechanger` list** plus curated Mass Land Denial, Extra Turns (including repeatable chaining enablers), 2-Card Infinite Combos (`early` vs `late`), and Nonland Tutor detectors. Cutting or adding any flagged card updates both the header pill and panel live, and every detected card renders as an interactive chip (Desktop `#card-hover-popover` / Mobile `#mobile-card-sheet`).
+- **Subjective Intent Toggle (`B1 Exhibition` / `Auto (B2–B4)` / `B5 cEDH`):** Reflects Wizards' intent-first rule that **Bracket 1** (theme-first) and **Bracket 5** (cEDH metagame) share card pools with B2 and B4 respectively—allowing players to declare `B1` (when B1 card limits are met) or `B5 cEDH`, while automatically surfacing an advisory cEDH signal when a Bracket 4 list packs 4+ Game Changers alongside cEDH fast mana and early 2-card wincon combos.
+- **1-Click `Copy Rule 0 / Bracket Summary`:** Formats the deck's Bracket, Game Changers, combo/tutor/MLD/extra-turn counts, and typical win window for instant pasting into Discord or SpellTable.
 
 ---
 
@@ -263,7 +287,7 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
 
 ---
 
-## 7. My Decks, Real Precons & Starter Shelf + Buy & Local Game Stores
+## 7. My Decks, Real Precons, Buy Local & Account-Ready History
 
 ### A. My Decks, Real 100-Card Precons & Starter Decks Shelf
 Located cleanly below the Start Your Deck hero (keeping the hero + Commander carousel above the fold at `1440×900`) and mirrored inside the header **Deck Switcher**, with a compact filter bar (`All | Precons | Starters`) and clear format badges (`100-Card Precon`, `Quick Starter`, `60-Card`):
@@ -311,6 +335,32 @@ Opened via the **`Buy / Local`** button in the Deck toolbar (or **`Find Locally 
 - **Always-Available Official Links:** Surfaces 1-click ZIP-scoped links to **Wizards Official WPN Store Locator** and **Google Maps MTG Card Shops**.
 - **Honest Singles-Inventory UX:** Explicitly tells players that local shops don't share one live singles inventory API, bridging local discovery directly to a ready-to-share **LGS Shopping List**.
 - **Live Scryfall USD Pricing & Have/Need Checklist:** Embeds Scryfall `prices.usd` on starter/catalog cards and preserves live prices from Scryfall search. Persisted per-deck **Have / Need** checkboxes calculate both **Est. Deck Total** and **Missing Cards Total**, with 1-click **Copy LGS Shopping List** (`1 Sol Ring — $1.50`), **Copy for TCGplayer Mass Entry**, and per-card Scryfall/TCGplayer buy links.
+
+### C. Account-Ready Local Deck History & Snapshots (`#history-modal`)
+Opened via the **`History`** button in the Deck toolbar (showing a subtle live count badge when uncommitted edits exist since the latest snapshot, while keeping `.deck-controls` single-row at `1440×900` and horizontally scrollable on mobile):
+
+```text
++---------------------------------------------------------------------------------------------------+
+| DECK HISTORY — Limit Break (Cloud, Ex-SOLDIER)                                             [ x ]  |
++---------------------------------------------------------------------------------------------------+
+| UNCOMMITTED CHANGES: [+2 Added] [-2 Removed]   Note: [ Swapped ramp package ]  [ Save Snapshot ]  |
++----------------------------------------------+----------------------------------------------------+
+| VERSION TIMELINE (newest -> baseline)        | DIFF INSPECTOR — v2 vs v1      [Restore Version]   |
+| (*) v2 · 5m ago · 100 cards · +2 / -2        | ADDED (+2)                                         |
+|     "Swapped ramp package"                   |  + Arcane Signet   (hover/tap to preview card)     |
+| (o) v1 · 1h ago · 100 cards · Baseline       |  + Three Visits                                    |
+|     "Initial deck snapshot"                  | REMOVED (-2)                                       |
+|                                              |  - Decimate                                        |
+|                                              |  - Furious Rise                                    |
++----------------------------------------------+----------------------------------------------------+
+| Local · Account-ready v2 schema                                    [Backup JSON]  [Import JSON]   |
++---------------------------------------------------------------------------------------------------+
+```
+
+- **Account-Ready `schemaVersion: 2` Data Model:** Every saved deck auto-migrates cleanly from legacy storage to include `schemaVersion: 2`, `ownerId: null`, `syncState: "local"`, ISO `createdAt` / `updatedAt`, and an append-only `history[]` array. Each snapshot stores compact card references (`{ id, name, qty, roles }` for mainboard and Considering) that hydrate full art/oracle/USD from the card cache & Scryfall, capped at **25 snapshots per deck** (always retaining `v1` baseline + newest 24).
+- **Automatic `v1` Baseline & Live Uncommitted Diff:** A `v1` baseline snapshot is recorded automatically when creating a deck from scratch, cloning/editing a Precon or Starter, importing `.txt`, or migrating an existing saved deck. Any subsequent add/cut/restore surfaces live `+ Added` / `- Removed` counts in the toolbar badge and Save Snapshot bar.
+- **Safe Append-Only 1-Click Restore:** Clicking **`Restore This Version`** auto-saves any uncommitted edits first (`"Auto-save before restore"`), restores the chosen version cleanly with full artwork/oracle/USD hydration, and appends a `"Restored from vX"` entry—ensuring zero accidental data loss. Diff rows support `#card-hover-popover` on desktop and `#mobile-card-sheet` on touch devices (`92dvh` full-width bottom sheet on `≤ 640px` with `16px` note input to prevent iOS Safari zoom).
+- **Cross-Device & Future Account Transfer:** Exposes `window.TopdeckAccountTransfer` (`exportPayload` / `importPayload`) alongside **`Backup JSON`** / **`Import JSON`** buttons in the History footer so players can move decks + full history across devices today and claim local decks cleanly once user accounts launch.
 
 ---
 

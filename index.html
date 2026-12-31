@@ -59,6 +59,7 @@
       <!-- Minimal Right Controls -->
       <div class="header-right">
         <span class="count-pill" id="deck-count-pill" hidden>1 / 100</span>
+        <button type="button" class="bracket-pill b2" id="deck-bracket-pill" title="Official Commander Bracket — click to inspect breakdown in Stats & Mana" hidden>B2 · Core</button>
 
         <button type="button" class="btn btn-cut" id="toggle-cut-mode" aria-pressed="false" title="Toggle Cut Mode (C)" hidden>
           Cut Mode
@@ -298,6 +299,9 @@
 
         <div class="controls-right">
           <span class="saved-pill" id="save-status-pill" title="Deck changes are saved automatically">Saved ✓</span>
+          <button type="button" class="btn btn-sm btn-history" id="btn-open-history" title="View version history, diffs, and save snapshots">
+            History <span class="history-badge" id="history-badge" hidden>0</span>
+          </button>
           <button type="button" class="btn btn-sm btn-cut mobile-only-btn" id="btn-mobile-cut-mode" aria-pressed="false">Cut Mode</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-export-txt" title="Download universal MTG .txt decklist (Moxfield / Archidekt / MTGO / Arena)">Save .txt</button>
           <button type="button" class="btn btn-sm btn-ghost" id="btn-import-txt" title="Import an MTG .txt or .dec decklist file">Load .txt</button>
@@ -336,6 +340,9 @@
       </aside>
 
       <div class="stat-cards-grid" id="stat-cards-grid"></div>
+
+      <!-- Official Commander Bracket Statistics (1–5) — Commander decks only -->
+      <div class="surface bracket-panel" id="bracket-panel" hidden></div>
 
       <div class="stats-two-col">
         <div class="surface">
@@ -512,8 +519,59 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: DECK HISTORY & SNAPSHOTS ==================== -->
+  <div class="modal-backdrop" id="history-modal" hidden role="dialog" aria-modal="true" aria-labelledby="history-heading">
+    <div class="modal modal-history">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="history-heading">Deck History &amp; Snapshots</h2>
+          <p class="modal-sub" id="history-modal-sub">Track edits over time, inspect exact diffs, and safely restore any version</p>
+        </div>
+        <button type="button" class="icon-close" id="history-close" aria-label="Close">✕</button>
+      </div>
+
+      <!-- Uncommitted Changes & Save Snapshot Bar -->
+      <div class="history-save-bar">
+        <div class="history-status-row" id="history-uncommitted-status"></div>
+        <form class="history-save-form" id="history-save-form">
+          <input type="text" id="history-note-input" class="text-input history-note-input" maxlength="120" placeholder="e.g. Swapped ramp package" aria-label="Snapshot note" autocomplete="off" />
+          <button type="submit" class="btn btn-primary" id="btn-save-snapshot">Save Snapshot</button>
+        </form>
+      </div>
+
+      <!-- 2-Column Timeline & Diff Inspector (Stacked on mobile <= 640px) -->
+      <div class="history-grid">
+        <div class="history-col history-timeline-col">
+          <div class="history-col-head">
+            <h3 class="history-col-title">Versions</h3>
+            <span class="history-count-meta" id="history-count-meta">1 saved</span>
+          </div>
+          <div class="history-timeline" id="history-timeline"></div>
+        </div>
+
+        <div class="history-col history-diff-col">
+          <div class="history-diff-panel" id="history-diff-panel"></div>
+        </div>
+      </div>
+
+      <!-- Account-Ready Transfer Footer -->
+      <div class="history-footer">
+        <div class="history-account-badge">
+          <span class="history-sync-dot" aria-hidden="true"></span>
+          <span>Local · Account-ready v2 schema</span>
+        </div>
+        <div class="history-footer-actions">
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-backup-json" title="Download all saved decks and full snapshot history as JSON">Backup JSON</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-import-json" title="Restore or transfer decks and snapshot history from a Topdeck JSON backup">Import JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Hidden File Input for Universal MTG .txt / .dec Decklist Import -->
   <input type="file" id="txt-file-input" accept=".txt,.dec,.mwdeck,.csv,text/plain" hidden />
+  <!-- Hidden File Input for Account-Ready Topdeck JSON Backup Import -->
+  <input type="file" id="json-file-input" accept=".json,application/json" hidden />
 
   <!-- Subtle Drag-and-Drop Overlay for .txt Decklists -->
   <div class="drop-overlay" id="drop-overlay" hidden>

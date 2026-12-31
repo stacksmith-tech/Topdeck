@@ -459,6 +459,365 @@
   const LEGACY_ZIP_KEY = 'aetherbench_zip_v1';
   const OWNED_STORAGE_KEY = 'topdeck_owned_v1';
   const LEGACY_OWNED_KEY = 'aetherbench_owned_v1';
+  const CARD_META_CACHE_KEY = 'topdeck_card_cache_v1';
+  const DECK_SCHEMA_VERSION = 2;
+  const MAX_HISTORY_SNAPSHOTS = 25;
+
+  function makeUuid() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => {
+      const r = (Math.random() * 16) | 0;
+      const v = ch === 'x' ? r : ((r & 0x3) | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  function isUuid(str) {
+    return typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+  }
+
+  function toIsoTime(val) {
+    if (typeof val === 'string' && !isNaN(Date.parse(val))) {
+      return new Date(val).toISOString();
+    }
+    if (typeof val === 'number' && !isNaN(val) && val > 0) {
+      return new Date(val).toISOString();
+    }
+    return new Date().toISOString();
+  }
+
+  function loadCardMetaCache() {
+    try {
+      const raw = localStorage.getItem(CARD_META_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  const cardMetaCache = loadCardMetaCache();
+
+  function saveCardMetaCache() {
+    try {
+      localStorage.setItem(CARD_META_CACHE_KEY, JSON.stringify(cardMetaCache));
+    } catch (_) {}
+  }
+
+  function cacheCardMetadata(card) {
+    if (!card || !card.name) return;
+    const key = normCardName(card.name);
+    const db = (typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {};
+    if (db[card.name] && (!card.imgPath || card.imgPath === db[card.name].imgPath)) return;
+    cardMetaCache[key] = {
+      id: canonicalCardId(card.name),
+      name: card.name,
+      cost: card.cost || '',
+      cmc: Number(card.cmc || 0),
+      type: card.type || inferCardType(card.typeLine || ''),
+      typeLine: card.typeLine || card.type || 'Card',
+      oracle: card.oracle || '',
+      pt: card.pt || '',
+      usd: typeof card.usd === 'number' ? card.usd : getCardPrice(card),
+      colors: Array.isArray(card.colors) ? [...card.colors] : [],
+      isBasic: isBasicCard(card),
+      produces: Array.isArray(card.produces) ? [...card.produces] : undefined,
+      imgPath: card.imgPath || undefined,
+      imgUrl: card.imgUrl || undefined,
+      tags: Array.isArray(card.tags) ? [...card.tags] : []
+    };
+  }
+
+  function cacheDeckCards(deck) {
+    if (!deck) return;
+    (deck.mainboard || []).forEach(cacheCardMetadata);
+    (deck.considering || []).forEach(cacheCardMetadata);
+  }
+
+  function buildCompactSnapshot(deck) {
+    cacheDeckCards(deck);
+    const cmdr = (deck.mainboard || []).find(c => c.isCommander);
+    return {
+      format: deck.format || 'commander',
+      commanderName: cmdr ? cmdr.name : null,
+      cards: (deck.mainboard || []).map(c => ({
+        id: c.id || canonicalCardId(c.name),
+        name: c.name,
+        qty: c.qty || 1,
+        roles: Array.isArray(c.tags) ? [...c.tags] : []
+      })),
+      considering: (deck.considering || []).map(c => ({
+        id: c.id || canonicalCardId(c.name),
+        name: c.name,
+        qty: c.qty || 1,
+        roles: Array.isArray(c.tags) ? [...c.tags] : []
+      }))
+    };
+  }
+
+  function diffCardArrays(prevArr, nextArr) {
+    const prevMap = new Map();
+    const nextMap = new Map();
+    (prevArr || []).forEach(c => {
+      const k = normCardName(c.name);
+      const cur = prevMap.get(k);
+      prevMap.set(k, { id: c.id || canonicalCardId(c.name), name: c.name, qty: (cur ? cur.qty : 0) + (c.qty || 1) });
+    });
+    (nextArr || []).forEach(c => {
+      const k = normCardName(c.name);
+      const cur = nextMap.get(k);
+      nextMap.set(k, { id: c.id || canonicalCardId(c.name), name: c.name, qty: (cur ? cur.qty : 0) + (c.qty || 1) });
+    });
+    const added = [];
+    const removed = [];
+    const allKeys = new Set([...prevMap.keys(), ...nextMap.keys()]);
+    allKeys.forEach(k => {
+      const p = prevMap.get(k);
+      const n = nextMap.get(k);
+      const pQty = p ? p.qty : 0;
+      const nQty = n ? n.qty : 0;
+      if (nQty > pQty) {
+        added.push({ id: n.id, name: n.name, delta: nQty - pQty, qty: nQty });
+      } else if (pQty > nQty) {
+        removed.push({ id: p.id, name: p.name, delta: pQty - nQty, qty: pQty });
+      }
+    });
+    added.sort((a, b) => a.name.localeCompare(b.name));
+    removed.sort((a, b) => a.name.localeCompare(b.name));
+    return { added, removed };
+  }
+
+  function computeSnapshotDiff(prevSnap, nextSnap) {
+    const main = diffCardArrays(prevSnap?.cards || [], nextSnap?.cards || []);
+    const cons = diffCardArrays(prevSnap?.considering || [], nextSnap?.considering || []);
+    return {
+      added: main.added,
+      removed: main.removed,
+      consideringAdded: cons.added,
+      consideringRemoved: cons.removed
+    };
+  }
+
+  function countDiffChanges(diff) {
+    if (!diff) return 0;
+    const sum = arr => (arr || []).reduce((s, x) => s + (x.delta || 1), 0);
+    return sum(diff.added) + sum(diff.removed) + sum(diff.consideringAdded) + sum(diff.consideringRemoved);
+  }
+
+  function getLatestSnapshot(deck) {
+    if (!deck || !Array.isArray(deck.history) || !deck.history.length) return null;
+    return deck.history[deck.history.length - 1];
+  }
+
+  function getUncommittedDiff(deck) {
+    const latest = getLatestSnapshot(deck);
+    if (!latest || !latest.snapshot) {
+      return { added: [], removed: [], consideringAdded: [], consideringRemoved: [] };
+    }
+    return computeSnapshotDiff(latest.snapshot, buildCompactSnapshot(deck));
+  }
+
+  function ensureDeckSchemaV2(deck, baselineNote = 'Initial decklist') {
+    if (!deck) return deck;
+    normalizeDeckCards(deck);
+    deck.schemaVersion = DECK_SCHEMA_VERSION;
+    if (deck.ownerId === undefined) deck.ownerId = null;
+    if (!deck.syncState) deck.syncState = 'local';
+    const now = toIsoTime();
+    deck.createdAt = deck.createdAt ? toIsoTime(deck.createdAt) : toIsoTime(deck.updatedAt || now);
+    deck.updatedAt = deck.updatedAt ? toIsoTime(deck.updatedAt) : deck.createdAt;
+    if (!Array.isArray(deck.ownedNames)) deck.ownedNames = [];
+
+    if (!Array.isArray(deck.history) || deck.history.length === 0) {
+      const snap = buildCompactSnapshot(deck);
+      const total = (deck.mainboard || []).reduce((s, c) => s + (c.qty || 1), 0);
+      deck.history = [{
+        id: makeUuid(),
+        parentId: null,
+        version: 1,
+        createdAt: deck.createdAt,
+        note: baselineNote || 'Initial decklist',
+        auto: true,
+        cardCount: total,
+        diff: { added: [], removed: [], consideringAdded: [], consideringRemoved: [] },
+        snapshot: snap
+      }];
+    } else {
+      // Normalize existing history entries cleanly
+      deck.history.forEach((h, i) => {
+        if (!isUuid(h.id)) h.id = makeUuid();
+        if (h.parentId === undefined) h.parentId = i > 0 ? deck.history[i - 1].id : null;
+        if (typeof h.version !== 'number') h.version = i + 1;
+        h.createdAt = toIsoTime(h.createdAt);
+        if (!h.diff) h.diff = { added: [], removed: [], consideringAdded: [], consideringRemoved: [] };
+      });
+    }
+    cacheDeckCards(deck);
+    return deck;
+  }
+
+  function appendDeckSnapshot(deck, { note = '', auto = false } = {}) {
+    ensureDeckSchemaV2(deck);
+    const prev = getLatestSnapshot(deck);
+    const nextSnap = buildCompactSnapshot(deck);
+    const diff = prev ? computeSnapshotDiff(prev.snapshot, nextSnap) : { added: [], removed: [], consideringAdded: [], consideringRemoved: [] };
+    const nextVer = (prev ? prev.version : 0) + 1;
+    const total = (deck.mainboard || []).reduce((s, c) => s + (c.qty || 1), 0);
+    const entry = {
+      id: makeUuid(),
+      parentId: prev ? prev.id : null,
+      version: nextVer,
+      createdAt: toIsoTime(),
+      note: (note || '').trim() || (auto ? `Auto-save v${nextVer}` : `Snapshot v${nextVer}`),
+      auto: Boolean(auto),
+      cardCount: total,
+      diff,
+      snapshot: nextSnap
+    };
+    deck.history.push(entry);
+    // Cap at 25 snapshots while always preserving v1 baseline + newest 24
+    if (deck.history.length > MAX_HISTORY_SNAPSHOTS) {
+      deck.history = [deck.history[0], ...deck.history.slice(-(MAX_HISTORY_SNAPSHOTS - 1))];
+    }
+    deck.updatedAt = entry.createdAt;
+    return entry;
+  }
+
+  function resolveCardForSnapshot(entry, deck = null) {
+    const name = typeof entry === 'string' ? entry : (entry && entry.name) || '';
+    const key = normCardName(name);
+    if (!key) return null;
+
+    // 1. Active deck (preserves exact precon printing imgPath and edits)
+    if (deck) {
+      const fromDeck = (deck.mainboard || []).find(c => normCardName(c.name) === key)
+        || (deck.considering || []).find(c => normCardName(c.name) === key);
+      if (fromDeck) return clone(fromDeck);
+    }
+
+    // 2. Check origin precon artwork override if available
+    const db = (typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {};
+    const preconSpecs = (typeof window !== 'undefined' && Array.isArray(window.TOPDECK_PRECONS)) ? window.TOPDECK_PRECONS : [];
+    let preconImgOverride = null;
+    if (deck && deck.sourcePreconId) {
+      const spec = preconSpecs.find(p => p.id === deck.sourcePreconId);
+      const foundEntry = spec && (spec.cards || []).find(c => normCardName(c.name) === key);
+      if (foundEntry && foundEntry.imgPath) preconImgOverride = foundEntry.imgPath;
+    }
+
+    if (db[name]) {
+      const out = clone(db[name]);
+      if (preconImgOverride) out.imgPath = preconImgOverride;
+      return out;
+    }
+
+    // 3. Local starter/sample/basic index
+    const localIdx = buildLocalCardIndex();
+    if (localIdx.has(key)) {
+      const out = clone(localIdx.get(key));
+      if (preconImgOverride) out.imgPath = preconImgOverride;
+      return out;
+    }
+
+    // 4. Persisted card metadata cache (live Scryfall cards)
+    if (cardMetaCache[key]) {
+      return clone(cardMetaCache[key]);
+    }
+
+    // 5. Fallback using ORACLE_BY_NAME / PRICE_BY_NAME + Scryfall named-image fallback
+    const meta = ORACLE_BY_NAME[name] || {};
+    const typeLine = meta.typeLine || 'Card';
+    const type = inferCardType(typeLine);
+    return hydrateOracle({
+      id: canonicalCardId(name),
+      name,
+      cost: '',
+      cmc: 0,
+      type,
+      typeLine,
+      oracle: meta.oracle || '',
+      pt: meta.pt || '',
+      usd: PRICE_BY_NAME[name] !== undefined ? PRICE_BY_NAME[name] : 0,
+      colors: [],
+      isBasic: BASIC_LAND_NAMES.has(key),
+      tags: Array.isArray(entry?.roles) ? [...entry.roles] : ['Synergy']
+    });
+  }
+
+  function hydrateSnapshotIntoDeck(deck, snapshot) {
+    if (!deck || !snapshot) return;
+    const fmt = snapshot.format || deck.format || 'commander';
+    const cmdrKey = snapshot.commanderName ? normCardName(snapshot.commanderName) : '';
+    const hydrateList = (items, isMain) => (items || []).map(item => {
+      const base = resolveCardForSnapshot(item, deck) || {
+        id: canonicalCardId(item.name),
+        name: item.name,
+        cost: '',
+        cmc: 0,
+        type: 'Spell',
+        typeLine: 'Card',
+        oracle: '',
+        pt: '',
+        usd: 0,
+        colors: [],
+        tags: []
+      };
+      base.id = canonicalCardId(base.name);
+      base.qty = Math.max(1, Number(item.qty) || 1);
+      if (Array.isArray(item.roles)) base.tags = [...item.roles];
+      if (isMain && cmdrKey && normCardName(base.name) === cmdrKey) base.isCommander = true;
+      else delete base.isCommander;
+      delete base.wasCut;
+      return base;
+    });
+
+    deck.format = fmt;
+    deck.targetSize = fmt === 'commander' ? 100 : 60;
+    deck.mainboard = hydrateList(snapshot.cards, true);
+    deck.considering = hydrateList(snapshot.considering, false);
+    normalizeDeckCards(deck);
+  }
+
+  function restoreDeckVersion(deck, entryId) {
+    if (!deck) return null;
+    if (deck.isSample && deck.id !== 'sample-raffine') {
+      deck = ensureEditableDeckCopy();
+    }
+    ensureDeckSchemaV2(deck);
+    const target = (deck.history || []).find(h => h.id === entryId);
+    if (!target || !target.snapshot) return null;
+
+    // Auto-save safety snapshot if there are uncommitted changes so work is NEVER lost
+    const uncommitted = getUncommittedDiff(deck);
+    const hadUnsaved = countDiffChanges(uncommitted) > 0;
+    if (hadUnsaved) {
+      appendDeckSnapshot(deck, { note: 'Auto-save before restore', auto: true });
+    }
+
+    // Hydrate chosen version back into deck
+    hydrateSnapshotIntoDeck(deck, target.snapshot);
+
+    // Append-only restore record
+    const restoredEntry = appendDeckSnapshot(deck, {
+      note: `Restored from v${target.version}`,
+      auto: true
+    });
+
+    state.undoStack = [];
+    state.selectedCardId = deck.mainboard[0]?.id || null;
+    state.history.selectedId = restoredEntry.id;
+
+    persistState();
+    renderAll();
+    renderHistoryModal();
+    showToast(hadUnsaved
+      ? `Restored v${target.version} (auto-saved previous edits first).`
+      : `Restored v${target.version} cleanly.`);
+    return restoredEntry;
+  }
 
   function expandPreconSpec(spec) {
     const db = (typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {};
@@ -482,8 +841,9 @@
       else delete base.isCommander;
       return base;
     });
-    return normalizeDeckCards({
+    return ensureDeckSchemaV2({
       id: spec.id,
+      sourcePreconId: spec.id,
       name: spec.name,
       setLabel: spec.setLabel || '100-Card Precon',
       archetype: spec.archetype,
@@ -495,7 +855,7 @@
       ownedNames: [],
       mainboard,
       considering: []
-    });
+    }, 'Official precon list');
   }
 
   function makeStarterDecks() {
@@ -506,7 +866,7 @@
 
     return [
       ...precons,
-      normalizeDeckCards({
+      ensureDeckSchemaV2({
         id: 'sample-raffine',
         name: 'Raffine, Scheming Seer',
         setLabel: 'Cut Mode (104→100)',
@@ -519,8 +879,8 @@
         ownedNames: [],
         mainboard: clone(SAMPLE_RAFFINE_MAINBOARD),
         considering: clone(SAMPLE_RAFFINE_CONSIDERING)
-      }),
-      normalizeDeckCards({
+      }, '104-card Cut Mode baseline'),
+      ensureDeckSchemaV2({
         id: 'starter-krenko',
         name: 'Krenko, Mob Boss',
         setLabel: 'Quick Starter',
@@ -533,8 +893,8 @@
         ownedNames: [],
         mainboard: clone(STARTER_KRENKO_MAINBOARD),
         considering: []
-      }),
-      normalizeDeckCards({
+      }, 'Starter baseline'),
+      ensureDeckSchemaV2({
         id: 'starter-lathril',
         name: 'Lathril, Blade of the Elves',
         setLabel: 'Quick Starter',
@@ -547,8 +907,8 @@
         ownedNames: [],
         mainboard: clone(STARTER_LATHRIL_MAINBOARD),
         considering: []
-      }),
-      normalizeDeckCards({
+      }, 'Starter baseline'),
+      ensureDeckSchemaV2({
         id: 'starter-izzet',
         name: 'Izzet Tempo',
         setLabel: '60-Card',
@@ -561,7 +921,7 @@
         ownedNames: [],
         mainboard: clone(STARTER_IZZET_MAINBOARD),
         considering: []
-      })
+      }, 'Starter baseline')
     ];
   }
 
@@ -598,13 +958,37 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed.decks) && parsed.decks.length) {
+          let needsPersist = migratedFromLegacy || parsed.schemaVersion !== DECK_SCHEMA_VERSION;
+          const idRemap = new Map();
           // Keep user saved decks intact, and merge fresh starter/precon definitions cleanly in canonical order (Limit Break first!)
           const userDecks = parsed.decks.filter(d => !d.isSample && !starterIds.has(d.id));
+          userDecks.forEach(d => {
+            if (!isUuid(d.id)) {
+              const oldId = d.id;
+              d.id = makeUuid();
+              idRemap.set(oldId, d.id);
+              needsPersist = true;
+            }
+            if (d.schemaVersion !== DECK_SCHEMA_VERSION || !Array.isArray(d.history) || !d.history.length) {
+              needsPersist = true;
+            }
+            ensureDeckSchemaV2(d, 'Migrated baseline');
+          });
+          if (parsed.activeDeckId && idRemap.has(parsed.activeDeckId)) {
+            parsed.activeDeckId = idRemap.get(parsed.activeDeckId);
+          }
+
           const existingStartersById = new Map(parsed.decks.filter(d => d.isSample || starterIds.has(d.id)).map(d => [d.id, d]));
           const mergedStarters = starters.map(st => {
             const prev = existingStartersById.get(st.id);
             if (prev && st.id === 'sample-raffine') {
-              return { ...st, mainboard: prev.mainboard || st.mainboard, considering: prev.considering || st.considering, ownedNames: prev.ownedNames || [] };
+              return ensureDeckSchemaV2({
+                ...st,
+                mainboard: prev.mainboard || st.mainboard,
+                considering: prev.considering || st.considering,
+                history: Array.isArray(prev.history) && prev.history.length ? prev.history : st.history,
+                ownedNames: prev.ownedNames || []
+              }, '104-card Cut Mode baseline');
             }
             if (prev && Array.isArray(prev.ownedNames)) {
               return { ...st, ownedNames: prev.ownedNames };
@@ -612,6 +996,7 @@
             return st;
           });
           parsed.decks = [...userDecks, ...mergedStarters];
+          parsed.schemaVersion = DECK_SCHEMA_VERSION;
           parsed.decks.forEach(d => {
             normalizeDeckCards(d);
             if (!Array.isArray(d.ownedNames)) d.ownedNames = [];
@@ -619,9 +1004,10 @@
               d.ownedNames = Array.from(new Set([...d.ownedNames, ...legacyOwnedMap[d.id]]));
             }
           });
-          if (migratedFromLegacy) {
+          if (needsPersist) {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-            localStorage.removeItem(LEGACY_DECKS_KEY);
+            saveCardMetaCache();
+            if (migratedFromLegacy) localStorage.removeItem(LEGACY_DECKS_KEY);
           }
           return parsed;
         }
@@ -706,6 +1092,9 @@
       storesNote: '',
       reqId: 0
     },
+    history: {
+      selectedId: null
+    },
     // Sample Hand state
     hand: {
       deckId: null,
@@ -722,13 +1111,16 @@
   function persistState() {
     const active = getActiveDeck();
     if (active && !active.isSample) {
-      active.updatedAt = Date.now();
+      active.updatedAt = toIsoTime();
+      cacheDeckCards(active);
     }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        schemaVersion: DECK_SCHEMA_VERSION,
         decks: state.decks,
         activeDeckId: state.activeDeckId
       }));
+      saveCardMetaCache();
       const ownedMap = {};
       state.decks.forEach(d => {
         if (Array.isArray(d.ownedNames) && d.ownedNames.length) ownedMap[d.id] = d.ownedNames;
@@ -744,13 +1136,21 @@
   function ensureEditableDeckCopy() {
     const deck = getActiveDeck();
     if (!deck || !deck.isSample) return deck;
-    const copy = {
+    const now = toIsoTime();
+    const copy = ensureDeckSchemaV2({
       ...clone(deck),
-      id: `deck-${Date.now().toString(36)}`,
+      id: makeUuid(),
+      sourcePreconId: deck.isPrecon ? deck.id : (deck.sourcePreconId || undefined),
       name: `${deck.name} (My Copy)`,
       isSample: false,
-      updatedAt: Date.now()
-    };
+      isPrecon: false,
+      schemaVersion: DECK_SCHEMA_VERSION,
+      ownerId: null,
+      syncState: 'local',
+      createdAt: now,
+      updatedAt: now,
+      history: []
+    }, `Cloned from ${deck.name}`);
     state.decks.unshift(copy);
     state.activeDeckId = copy.id;
     showToast(`Saved personal copy "${copy.name}" to My Saved Decks.`);
@@ -766,14 +1166,22 @@
     while (state.decks.some(d => !d.isSample && d.name === candidate)) {
       candidate = `${baseName} (Copy ${n++})`;
     }
-    const copy = {
+    const now = toIsoTime();
+    const copy = ensureDeckSchemaV2({
       ...clone(src),
-      id: `deck-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      id: makeUuid(),
+      sourcePreconId: src.isPrecon ? src.id : (src.sourcePreconId || undefined),
       name: candidate,
       isSample: false,
+      isPrecon: false,
+      schemaVersion: DECK_SCHEMA_VERSION,
+      ownerId: null,
+      syncState: 'local',
       ownedNames: Array.isArray(src.ownedNames) ? [...src.ownedNames] : [],
-      updatedAt: Date.now()
-    };
+      createdAt: now,
+      updatedAt: now,
+      history: src.isSample ? [] : clone(src.history || [])
+    }, `Cloned from ${src.name}`);
     state.decks.unshift(copy);
     if (openAfter) {
       state.activeDeckId = copy.id;
@@ -800,15 +1208,17 @@
     showToast(`Deleted "${removed.name}".`);
   }
 
-  function formatRelativeTime(ts) {
-    if (!ts) return 'Saved';
-    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (diffSec < 60) return 'Saved just now';
+  function formatRelativeTime(ts, prefix = 'Saved ') {
+    if (!ts) return prefix ? prefix.trim() : 'Just now';
+    const ms = typeof ts === 'number' ? ts : Date.parse(ts);
+    if (isNaN(ms)) return prefix ? prefix.trim() : 'Just now';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return `${prefix}just now`.replace(/^\s+/, '');
     const m = Math.floor(diffSec / 60);
-    if (m < 60) return `Saved ${m}m ago`;
+    if (m < 60) return `${prefix}${m}m ago`;
     const h = Math.floor(m / 60);
-    if (h < 24) return `Saved ${h}h ago`;
-    return `Saved ${Math.floor(h / 24)}d ago`;
+    if (h < 24) return `${prefix}${h}h ago`;
+    return `${prefix}${Math.floor(h / 24)}d ago`;
   }
 
   function getActiveDeck() {
@@ -1521,7 +1931,8 @@
     const rawName = document.getElementById('start-deck-name').value.trim();
     const cmdr = isCmdr ? clone(state.startCmdr || STARTER_COMMANDERS[0]) : null;
     const deckName = rawName || (cmdr ? cmdr.name : 'New 60-Card Deck');
-    const id = `deck-${Date.now().toString(36)}`;
+    const id = makeUuid();
+    const now = toIsoTime();
 
     const newDeck = normalizeDeckCards({
       id,
@@ -1530,8 +1941,12 @@
       targetSize: isCmdr ? 100 : 60,
       colors: cmdr ? (cmdr.colors || []) : [],
       isSample: false,
+      schemaVersion: DECK_SCHEMA_VERSION,
+      ownerId: null,
+      syncState: 'local',
       ownedNames: [],
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       mainboard: cmdr ? [{ ...cmdr, isCommander: true, qty: 1 }] : [],
       considering: []
     });
@@ -1541,6 +1956,8 @@
       showToast('Importing pasted cards...');
       await parseAndImportPaste(pasteText, newDeck);
     }
+
+    ensureDeckSchemaV2(newDeck, pasteText ? 'Imported pasted decklist' : 'Initial decklist');
 
     state.decks.unshift(newDeck);
     state.activeDeckId = newDeck.id;
@@ -1798,6 +2215,331 @@
     showToast(deck.id === 'sample-raffine' ? 'Restored 104-card Raffine draft.' : `Restored ${deck.name}.`);
   }
 
+  // ==================== OFFICIAL COMMANDER BRACKETS (1–5) ====================
+  const OFFICIAL_BRACKETS_DATA = {"brackets":[{"level":1,"code":"B1","name":"Exhibition","tagline":"Ultra-casual theme, flavor, and showcase decks","typicalWinTurn":"Turn 9+","gamePace":"Slow, expressive games prioritizing creative themes and stories over winning fast.","intentNote":"Shares the zero-Game-Changer card pool with Bracket 2; chosen intentionally when a deck is built around flavor, art, or quirky restrictions rather than precon-level synergy.","rules":{"maxGameChangers":0,"massLandDenialAllowed":false,"extraTurnsAllowed":"none","twoCardCombosAllowed":"none","nonlandTutors":"few"}},{"level":2,"code":"B2","name":"Core","tagline":"Modern Commander precon baseline & incremental gameplay","typicalWinTurn":"Turn 8–10+","gamePace":"Unoptimized, cohesive decks where games build steadily and wins are telegraphed.","intentNote":"Default home for modern Wizards Commander preconstructed decks (e.g., Limit Break, Veloci-Ramp-Tor, Explorers of the Deep, Blood Rites).","rules":{"maxGameChangers":0,"massLandDenialAllowed":false,"extraTurnsAllowed":"low_no_chaining","twoCardCombosAllowed":"none","nonlandTutors":"few"}},{"level":3,"code":"B3","name":"Upgraded","tagline":"Tuned casual decks powered up beyond precon level","typicalWinTurn":"Turn 6–8","gamePace":"Thoughtfully upgraded decks with strong synergy, tighter curves, and selective high-impact staples.","intentNote":"Allows 1–3 Game Changers and late-game 2-card combos (not reliably ending games before Turn 7), with no Mass Land Denial and no chaining extra turns.","rules":{"maxGameChangers":3,"massLandDenialAllowed":false,"extraTurnsAllowed":"low_no_chaining","twoCardCombosAllowed":"late_only","nonlandTutors":"unrestricted_transparent"}},{"level":4,"code":"B4","name":"Optimized","tagline":"High-power, no-holds-barred Commander","typicalWinTurn":"Turn 4–6","gamePace":"Lethal, highly efficient decks running fast mana, free interaction, early combos, and unrestricted Game Changers.","intentNote":"Triggered automatically by 4+ Game Changers, any Mass Land Denial, chaining/3+ Extra Turns, or early-game 2-card infinite combos.","rules":{"maxGameChangers":null,"massLandDenialAllowed":true,"extraTurnsAllowed":"unrestricted","twoCardCombosAllowed":"all","nonlandTutors":"unrestricted"}},{"level":5,"code":"B5","name":"cEDH","tagline":"Competitive Commander built for the tournament metagame","typicalWinTurn":"Turn 1–4","gamePace":"Maximum efficiency with zero compromises—every card choice is tuned around the competitive cEDH metagame.","intentNote":"Uses the same unrestricted card pool as Bracket 4, distinguished by explicit cEDH metagame intent (plus strong automated signals like 4+ Game Changers alongside cEDH fast mana and early 2-card wincon combos).","rules":{"maxGameChangers":null,"massLandDenialAllowed":true,"extraTurnsAllowed":"unrestricted","twoCardCombosAllowed":"all","nonlandTutors":"unrestricted"}}],"gameChangers":["Ad Nauseam","Ancient Tomb","Aura Shards","Bolas's Citadel","Braids, Cabal Minion","Chrome Mox","Crop Rotation","Cyclonic Rift","Demonic Consultation","Demonic Tutor","Displacer Kitten","Drannith Magistrate","Enlightened Tutor","Entomb","Farewell","Field of the Dead","Fierce Guardianship","Force of Will","Gaea's Cradle","Gamble","Gemstone Caverns","Gifts Ungiven","Glacial Chasm","Grand Arbiter Augustin IV","Grim Monolith","Griselbrand","Humility","Imperial Seal","Intuition","Jeska's Will","Lion's Eye Diamond","Mana Drain","Mana Vault","Mishra's Workshop","Mox Amber","Mox Diamond","Mox Opal","Mystical Tutor","Narset, Parter of Veils","Natural Order","Necropotence","Notion Thief","Opposition Agent","Orcish Bowmasters","Rhystic Study","Seedborn Muse","Serra's Sanctum","Smothering Tithe","Survival of the Fittest","Sylvan Primordial","Tainted Pact","Teferi's Protection","Tergrid, God of Fright // Tergrid's Lantern","Thassa's Oracle","The One Ring","The Tabernacle at Pendrell Vale","Underworld Breach","Vampiric Tutor","Worldly Tutor"],"massLandDenial":["Acid Rain","Apocalypse","Armageddon","Back to Basics","Blood Moon","Boil","Boiling Seas","Boom // Bust","Burning of Xinye","Cataclysm","Catastrophe","Choke","Cleansing","Contamination","Death Cloud","Decree of Annihilation","Destructive Force","Devastation","Dimensional Breach","Epicenter","Fall of the Thran","Flashfires","Global Ruin","Hall of Gemstone","Harbinger of the Seas","Hokori, Dust Drinker","Impending Disaster","Jokulhaups","Keldon Firebombers","Magus of the Moon","Natural Balance","Nether Void","Obliterate","Omen of Fire","Pox","Price of Glory","Ravages of War","Razia's Purification","Rising Waters","Ruination","Soulscour","Stasis","Static Orb","Sunder","Tectonic Break","Thoughts of Ruin","Tsunami","Vorinclex, Voice of Hunger","Wake of Destruction","Wildfire","Winter Moon","Winter Orb","Worldfire","Worldslayer"],"extraTurns":["Alchemist's Gambit","Alrund's Epiphany","Capture of Jingzhou","Chance for Glory","Expropriate","Final Fortune","Gonti's Aether Heart","H.M.S. Bounty, Unlikely Timeship","Ichormoon Gauntlet","Kang the Conqueror","Last Chance","Lighthouse Chronologist","Lost Isle Calling","Magistrate's Scepter","Magosi, the Waterveil","Medomai the Ageless","Mu Yanling","Nexus of Fate","Notorious Throng","Part the Waterveil","Plea for Power","Ral Zarek","Regenerations Restored","Rise of the Eldrazi","Sage of Hours","Savor the Moment","Search the City","Second Chance","Seedtime","Stitch in Time","Teferi, Master of Time","Teferi, Timebender","Temporal Extortion","Temporal Manipulation","Temporal Mastery","Temporal Trespass","The Legend of Kuruk // Avatar Kuruk","Time Sieve","Timestream Navigator","Twice Upon a Time // Unlikely Meeting","Ugin's Nexus","Ultimecia, Time Sorceress // Ultimecia, Omnipotent","Wanderwine Prophets","Warrior's Oath","Wormfang Manta"],"repeatableExtraTurns":["Beacon of Tomorrows","Expropriate","Gonti's Aether Heart","Lighthouse Chronologist","Magosi, the Waterveil","Medomai the Ageless","Nexus of Fate","Sage of Hours","Time Sieve","Time Stretch","Walk the Aeons"],"nonlandTutors":["Academy Rector","Arena Rector","Beseech the Mirror","Beseech the Queen","Birthing Pod","Bring to Light","Buried Alive","Burning-Rune Demon","Chord of Calling","Congregation at Dawn","Cruel Tutor","Dark Petition","Defense of the Heart","Demonic Consultation","Demonic Tutor","Diabolic Intent","Diabolic Tutor","Dimir House Guard","Dizzy Spell","Drift of Phantasms","Eladamri's Call","Eldritch Evolution","Enlightened Tutor","Entomb","Fabricate","Fauna Shaman","Fierce Empath","Fighter Class","Final Parting","Finale of Devastation","Gamble","Gifts Ungiven","Green Sun's Zenith","Grim Tutor","Hoarding Broodlord","Idyllic Tutor","Imperial Recruiter","Imperial Seal","Intuition","Invasion of Ikoria // Zilortha, Apex of Ikoria","Lim-Dûl's Vault","Long-Term Plans","Magda, Brazen Outlaw","Merchant Scroll","Moon-Blessed Cleric","Muddle the Mixture","Mystical Teachings","Mystical Tutor","Natural Order","Neoform","Open the Armory","Oswald Fiddlebender","Personal Tutor","Plea for Guidance","Profane Tutor","Pyre of Heroes","Ranger of Eos","Ranger-Captain of Eos","Razaketh, the Foulblooded","Recruiter of the Guard","Reshape","Rocco, Cabaretti Caterer","Rune-Scarred Demon","Scheming Symmetry","Shared Summons","Shred Memory","Sidisi, Undead Vizier","Solve the Equation","Spellseeker","Steelshaper's Gift","Sterling Grove","Stoneforge Mystic","Summoner's Pact","Survival of the Fittest","Sylvan Tutor","Tainted Pact","Tezzeret the Seeker","Tooth and Nail","Transmute Artifact","Treasure Mage","Tribute Mage","Trinket Mage","Trophy Mage","Unmarked Grave","Vampiric Tutor","Wargate","Waterlogged Teachings","Whir of Invention","Wishclaw Talisman","Worldly Tutor"],"cedhFastMana":["Ancient Tomb","Cabal Ritual","Chrome Mox","Dark Ritual","Elvish Spirit Guide","Gaea's Cradle","Gemstone Caverns","Grim Monolith","Jeska's Will","Lion's Eye Diamond","Lotus Petal","Mana Vault","Mishra's Workshop","Mox Amber","Mox Diamond","Mox Opal","Rite of Flame","Serra's Sanctum","Simian Spirit Guide"],"twoCardCombos":[{"cards":["Thassa's Oracle","Demonic Consultation"],"tier":"early","note":"Exile library and win on Thassa's Oracle ETB (3 mana)"},{"cards":["Thassa's Oracle","Tainted Pact"],"tier":"early","note":"Exile library and win on Thassa's Oracle ETB (4 mana)"},{"cards":["Underworld Breach","Lion's Eye Diamond"],"tier":"early","note":"Infinite storm/mana/escape engine (3 mana)"},{"cards":["Isochron Scepter","Dramatic Reversal"],"tier":"early","note":"Infinite untaps & mana with nonland mana rocks"},{"cards":["Heliod, Sun-Crowned","Walking Ballista"],"tier":"early","note":"Infinite lifelink damage loop"},{"cards":["Witherbloom Apprentice","Chain of Smog"],"tier":"early","note":"Infinite Magecraft life drain (4 mana)"},{"cards":["Dualcaster Mage","Twinflame"],"tier":"early","note":"Infinite hasty 2/2 tokens (5 mana)"},{"cards":["Dualcaster Mage","Heat Shimmer"],"tier":"early","note":"Infinite hasty 2/2 tokens (6 mana)"},{"cards":["Worldgorger Dragon","Animate Dead"],"tier":"early","note":"Infinite mana & ETB loop from graveyard"},{"cards":["Splinter Twin","Deceiver Exarch"],"tier":"early","note":"Infinite hasty 1/4 tokens as early as Turn 4"},{"cards":["Splinter Twin","Pestermite"],"tier":"early","note":"Infinite hasty 2/1 flying tokens as early as Turn 4"},{"cards":["Basalt Monolith","Kinnan, Bonder Prodigy"],"tier":"early","note":"Infinite colorless mana on Turn 2–3"},{"cards":["Devoted Druid","Swift Reconfiguration"],"tier":"early","note":"Infinite green mana (3 mana)"},{"cards":["Devoted Druid","Vizier of Remedies"],"tier":"early","note":"Infinite green mana (4 mana)"},{"cards":["Food Chain","Squee, the Immortal"],"tier":"early","note":"Infinite creature mana"},{"cards":["Food Chain","Eternal Scourge"],"tier":"early","note":"Infinite creature mana"},{"cards":["Food Chain","Misthollow Griffin"],"tier":"early","note":"Infinite creature mana"},{"cards":["Malcolm, Keen-Eyed Navigator","Glint-Horn Buccaneer"],"tier":"early","note":"Infinite combat damage & Treasure loop"},{"cards":["Najeela, the Blade-Blossom","Derevi, Empyrial Tactician"],"tier":"early","note":"Infinite combat steps"},{"cards":["Najeela, the Blade-Blossom","Druids' Repository"],"tier":"early","note":"Infinite combat steps"},{"cards":["Auriok Salvagers","Lion's Eye Diamond"],"tier":"early","note":"Bomberman — infinite colored mana"},{"cards":["Painter's Servant","Grindstone"],"tier":"early","note":"Mill an opponent's entire library"},{"cards":["Chatterfang, Squirrel General","Pitiless Plunderer"],"tier":"early","note":"Infinite Treasure/Squirrel death triggers & creature wipe"},{"cards":["Scurry Oak","Rosie Cotton of South Lane"],"tier":"early","note":"Infinite 1/1 Squirrels & +1/+1 counters"},{"cards":["Basking Broodscale","Rosie Cotton of South Lane"],"tier":"early","note":"Infinite colorless mana & +1/+1 counters"},{"cards":["Basking Broodscale","Sadistic Glee"],"tier":"early","note":"Infinite colorless mana & infinitely large creature"},{"cards":["Mindcrank","Duskmantle Guildmage"],"tier":"early","note":"Infinite mill & life loss loop"},{"cards":["Mindcrank","Bloodchief Ascension"],"tier":"early","note":"Infinite mill & life loss loop"},{"cards":["Siona, Captain of the Pyleas","Shielded by Faith"],"tier":"early","note":"Infinite 1/1 Human Soldier tokens"},{"cards":["Abdel Adrian, Gorion's Ward","Animate Dead"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Abdel Adrian, Gorion's Ward","Necromancy"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Abdel Adrian, Gorion's Ward","Dance of the Dead"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Sanguine Bond","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop (10 total mana)"},{"cards":["Vito, Thorn of the Dusk Rose","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop (8 total mana)"},{"cards":["Dina, Soul Steeper","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Marauding Blight-Priest","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Bloodthirsty Conqueror","Vito, Thorn of the Dusk Rose"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Bloodthirsty Conqueror","Sanguine Bond"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Kiki-Jiki, Mirror Breaker","Zealous Conscripts"],"tier":"late","note":"Infinite hasty 3/3 tokens (10 total mana)"},{"cards":["Kiki-Jiki, Mirror Breaker","Felidar Guardian"],"tier":"late","note":"Infinite hasty 1/4 tokens"},{"cards":["Kiki-Jiki, Mirror Breaker","Restoration Angel"],"tier":"late","note":"Infinite hasty 3/4 flying tokens"},{"cards":["Kiki-Jiki, Mirror Breaker","Combat Celebrant"],"tier":"late","note":"Infinite combat steps"},{"cards":["Niv-Mizzet, Parun","Curiosity"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Niv-Mizzet, Parun","Ophidian Eye"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Niv-Mizzet, the Firemind","Curiosity"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Godo, Bandit Warlord","Helm of the Host"],"tier":"late","note":"Infinite combat steps (auto-tutored by Godo)"},{"cards":["Aurelia, the Warleader","Helm of the Host"],"tier":"late","note":"Infinite combat steps"},{"cards":["Tivit, Seller of Secrets","Time Sieve"],"tier":"late","note":"Infinite extra turns from 5 artifact tokens per combat"},{"cards":["Deadeye Navigator","Peregrine Drake"],"tier":"late","note":"Infinite mana & blinks"},{"cards":["Basalt Monolith","Rings of Brighthearth"],"tier":"late","note":"Infinite colorless mana"},{"cards":["Basalt Monolith","Forsaken Monument"],"tier":"late","note":"Infinite colorless mana"},{"cards":["Mikaeus, the Unhallowed","Triskelion"],"tier":"late","note":"Infinite undying damage loop"},{"cards":["Professor Onyx","Chain of Smog"],"tier":"late","note":"Infinite Magecraft life drain (8 total mana)"},{"cards":["Herd Baloth","Ivy Lane Denizen"],"tier":"late","note":"Infinite 4/4 Beast tokens"}]};
+
+  function buildBracketSets() {
+    const toSet = arr => new Set((arr || []).map(normCardName));
+    return {
+      gameChangers: toSet(OFFICIAL_BRACKETS_DATA.gameChangers),
+      massLandDenial: toSet(OFFICIAL_BRACKETS_DATA.massLandDenial),
+      extraTurns: toSet(OFFICIAL_BRACKETS_DATA.extraTurns),
+      repeatableExtraTurns: toSet(OFFICIAL_BRACKETS_DATA.repeatableExtraTurns),
+      nonlandTutors: toSet(OFFICIAL_BRACKETS_DATA.nonlandTutors),
+      cedhFastMana: toSet(OFFICIAL_BRACKETS_DATA.cedhFastMana)
+    };
+  }
+
+  let _bracketSetsCache = null;
+  function getBracketSets() {
+    if (!_bracketSetsCache) _bracketSetsCache = buildBracketSets();
+    return _bracketSetsCache;
+  }
+
+  function evaluateCommanderBracket(deck) {
+    const sets = getBracketSets();
+    const main = (deck && Array.isArray(deck.mainboard)) ? deck.mainboard : [];
+    const nameSet = new Set();
+    const gameChangers = [];
+    const mld = [];
+    const extraTurns = [];
+    const repeatableExtraTurns = [];
+    const tutors = [];
+    const cedhFastMana = [];
+
+    const matchName = (c, set) => {
+      const full = normCardName(c.name);
+      if (set.has(full)) return true;
+      if (full.includes('//')) {
+        const front = full.split('//')[0].trim();
+        if (set.has(front)) return true;
+      }
+      return false;
+    };
+
+    main.forEach(c => {
+      if (!c || !c.name) return;
+      const full = normCardName(c.name);
+      nameSet.add(full);
+      if (full.includes('//')) nameSet.add(full.split('//')[0].trim());
+      if (matchName(c, sets.gameChangers)) gameChangers.push(c);
+      if (matchName(c, sets.massLandDenial)) mld.push(c);
+      if (matchName(c, sets.extraTurns)) extraTurns.push(c);
+      if (matchName(c, sets.repeatableExtraTurns)) repeatableExtraTurns.push(c);
+      if (matchName(c, sets.nonlandTutors)) tutors.push(c);
+      if (matchName(c, sets.cedhFastMana)) cedhFastMana.push(c);
+    });
+
+    const sortByName = arr => arr.sort((a, b) => a.name.localeCompare(b.name));
+    sortByName(gameChangers);
+    sortByName(mld);
+    sortByName(extraTurns);
+    sortByName(repeatableExtraTurns);
+    sortByName(tutors);
+    sortByName(cedhFastMana);
+
+    const combos = [];
+    (OFFICIAL_BRACKETS_DATA.twoCardCombos || []).forEach(combo => {
+      if (Array.isArray(combo.cards) && combo.cards.length >= 2 && combo.cards.every(cn => nameSet.has(normCardName(cn)))) {
+        combos.push(combo);
+      }
+    });
+    const earlyCombos = combos.filter(c => c.tier === 'early');
+    const lateCombos = combos.filter(c => c.tier === 'late');
+
+    // Official Wizards auto-calculation (B2 -> B3 -> B4)
+    let autoLevel = 2;
+    if (gameChangers.length >= 1 || lateCombos.length >= 1) {
+      autoLevel = Math.max(autoLevel, 3);
+    }
+    if (
+      gameChangers.length >= 4 ||
+      mld.length >= 1 ||
+      extraTurns.length >= 3 ||
+      repeatableExtraTurns.length >= 1 ||
+      earlyCombos.length >= 1
+    ) {
+      autoLevel = 4;
+    }
+
+    const cedhSignal = autoLevel >= 4 && gameChangers.length >= 4 && cedhFastMana.length >= 2 && (earlyCombos.length >= 1 || tutors.length >= 3);
+    const b1Eligible = gameChangers.length === 0 && mld.length === 0 && extraTurns.length === 0 && repeatableExtraTurns.length === 0 && combos.length === 0;
+    const intent = (deck && deck.bracketIntent) || 'auto';
+
+    let level = autoLevel;
+    let b1Warning = false;
+    if (intent === 'b5') {
+      level = 5;
+    } else if (intent === 'b1') {
+      if (b1Eligible) level = 1;
+      else {
+        level = autoLevel;
+        b1Warning = true;
+      }
+    }
+
+    const metaList = OFFICIAL_BRACKETS_DATA.brackets || [];
+    const meta = metaList.find(b => b.level === level) || {
+      level,
+      code: `B${level}`,
+      name: ['', 'Exhibition', 'Core', 'Upgraded', 'Optimized', 'cEDH'][level] || 'Core',
+      tagline: '',
+      typicalWinTurn: '',
+      intentNote: ''
+    };
+
+    const previewNames = (arr, limit = 4) => {
+      const names = arr.slice(0, limit).map(c => c.name);
+      return arr.length > limit ? `${names.join(', ')} +${arr.length - limit} more` : names.join(', ');
+    };
+
+    const reasons = [];
+    if (gameChangers.length >= 4) reasons.push(`${gameChangers.length} official Game Changers (${previewNames(gameChangers)})`);
+    else if (gameChangers.length >= 1) reasons.push(`${gameChangers.length} official Game Changer${gameChangers.length === 1 ? '' : 's'} (${previewNames(gameChangers)})`);
+    if (mld.length >= 1) reasons.push(`${mld.length} Mass Land Denial card${mld.length === 1 ? '' : 's'} (${previewNames(mld)})`);
+    if (repeatableExtraTurns.length >= 1) reasons.push(`repeatable/chaining Extra Turns (${previewNames(repeatableExtraTurns)})`);
+    else if (extraTurns.length >= 3) reasons.push(`${extraTurns.length} Extra Turn spells (${previewNames(extraTurns)})`);
+    if (earlyCombos.length >= 1) reasons.push(`${earlyCombos.length} early-game 2-card combo${earlyCombos.length === 1 ? '' : 's'} (${earlyCombos[0].cards.join(' + ')})`);
+    else if (lateCombos.length >= 1) reasons.push(`${lateCombos.length} late-game 2-card combo${lateCombos.length === 1 ? '' : 's'} (${lateCombos[0].cards.join(' + ')})`);
+
+    let whyText = '';
+    if (level === 5) {
+      whyText = `Bracket 5 (cEDH) — explicit cEDH metagame intent selected${reasons.length ? ` with ${reasons.join('; ')}` : ''}.`;
+    } else if (level === 1) {
+      whyText = 'Bracket 1 (Exhibition) — ultra-casual theme intent selected with 0 Game Changers, 0 Mass Land Denial, 0 Extra Turns, and 0 2-Card Combos.';
+    } else if (level === 2) {
+      const etNote = extraTurns.length > 0 ? `${extraTurns.length} non-chaining Extra Turn${extraTurns.length === 1 ? '' : 's'}` : '0 Extra Turns';
+      whyText = `Bracket 2 (Core) — matches modern Commander precon power: 0 Game Changers, 0 Mass Land Denial, ${etNote}, 0 2-Card Combos.`;
+    } else {
+      whyText = `Bracket ${level} (${meta.name}) — ${reasons.join('; ')}.`;
+    }
+
+    return {
+      level,
+      autoLevel,
+      intent,
+      meta,
+      cedhSignal,
+      b1Eligible,
+      b1Warning,
+      whyText,
+      gameChangers,
+      mld,
+      extraTurns,
+      repeatableExtraTurns,
+      tutors,
+      cedhFastMana,
+      combos,
+      earlyCombos,
+      lateCombos
+    };
+  }
+
+  function formatRule0BracketSummary(deck, info) {
+    const cmdr = (deck.mainboard || []).find(c => c.isCommander);
+    const total = (deck.mainboard || []).reduce((s, c) => s + (c.qty || 1), 0);
+    const lines = [
+      `Topdeck Rule 0 Summary — ${deck.name} (${total} cards)`,
+      cmdr ? `Commander: ${cmdr.name}` : null,
+      `Official Bracket: Bracket ${info.level} — ${info.meta.name} (${info.meta.typicalWinTurn || 'Commander'})`,
+      `Game Changers (${info.gameChangers.length}): ${info.gameChangers.length ? info.gameChangers.map(c => c.name).join(', ') : 'None'}`,
+      `Mass Land Denial (${info.mld.length}): ${info.mld.length ? info.mld.map(c => c.name).join(', ') : 'None'}`,
+      `Extra Turns (${info.extraTurns.length}): ${info.extraTurns.length ? info.extraTurns.map(c => c.name).join(', ') : 'None'}${info.repeatableExtraTurns.length ? ` (Repeatable: ${info.repeatableExtraTurns.map(c => c.name).join(', ')})` : ''}`,
+      `2-Card Infinite Combos (${info.combos.length}): ${info.combos.length ? info.combos.map(c => `${c.cards.join(' + ')} [${c.tier}]`).join('; ') : 'None'}`,
+      `Nonland Tutors (${info.tutors.length}): ${info.tutors.length ? info.tutors.map(c => c.name).join(', ') : 'None'}`
+    ].filter(Boolean);
+    return lines.join('\n');
+  }
+
+  async function copyRule0BracketSummary(deck) {
+    if (!deck || deck.format !== 'commander') return;
+    const info = evaluateCommanderBracket(deck);
+    const text = formatRule0BracketSummary(deck, info);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (__) {}
+      ta.remove();
+    }
+    showToast(`Copied Bracket ${info.level} (${info.meta.name}) Rule 0 summary!`);
+  }
+
+  function renderBracketPanel(deck) {
+    const panel = document.getElementById('bracket-panel');
+    if (!panel) return;
+    if (!deck || deck.format !== 'commander') {
+      panel.hidden = true;
+      panel.innerHTML = '';
+      return;
+    }
+
+    const info = evaluateCommanderBracket(deck);
+    const brackets = OFFICIAL_BRACKETS_DATA.brackets || [];
+    const chipHtml = (cards, cls = '') => {
+      if (!cards.length) return '<span class="bracket-none-label">None in mainboard</span>';
+      return cards.map(c => `<button type="button" class="bracket-card-chip ${cls}" data-bracket-card-name="${esc(c.name)}">${esc(c.name)}</button>`).join('');
+    };
+
+    const gcCls = info.gameChangers.length === 0 ? 'ok' : info.gameChangers.length <= 3 ? 'b3' : 'b4';
+    const mldCls = info.mld.length === 0 ? 'ok' : 'b4';
+    const etCls = (info.extraTurns.length === 0 && info.repeatableExtraTurns.length === 0) ? 'ok'
+      : (info.extraTurns.length >= 3 || info.repeatableExtraTurns.length >= 1) ? 'b4' : 'b3';
+    const comboCls = info.combos.length === 0 ? 'ok' : info.earlyCombos.length >= 1 ? 'b4' : 'b3';
+
+    const combosHtml = !info.combos.length
+      ? '<span class="bracket-none-label">None detected in mainboard</span>'
+      : info.combos.map(cb => `
+          <div class="bracket-combo-pill" title="${esc(cb.note || '')}">
+            <span class="bracket-combo-tier ${cb.tier === 'late' ? 'late' : ''}">${cb.tier === 'early' ? 'Early B4+' : 'Late B3+'}</span>
+            ${cb.cards.map(cn => `<button type="button" class="bracket-card-chip" data-bracket-card-name="${esc(cn)}">${esc(cn)}</button>`).join('<span style="color:var(--text-3);font-weight:700;">+</span>')}
+          </div>
+        `).join('');
+
+    const etAll = [...info.extraTurns];
+    info.repeatableExtraTurns.forEach(c => {
+      if (!etAll.some(x => normCardName(x.name) === normCardName(c.name))) etAll.push(c);
+    });
+
+    panel.hidden = false;
+    panel.innerHTML = `
+      <div class="bracket-head">
+        <div class="bracket-head-left">
+          <div class="bracket-title-row">
+            <h2 class="surface-title">Official Commander Bracket</h2>
+            <span class="bracket-pill b${info.level}" style="cursor:default;">B${info.level} · ${esc(info.meta.name)}</span>
+            ${info.meta.typicalWinTurn ? `<span class="bracket-pace-pill">Typical pace: ${esc(info.meta.typicalWinTurn)}</span>` : ''}
+          </div>
+          <p class="surface-sub">${esc(info.meta.tagline || 'Official Wizards of the Coast Commander Brackets (1–5) & live Scryfall Game Changers')}</p>
+        </div>
+
+        <div class="bracket-head-right">
+          <div class="bracket-intent-switch" role="group" aria-label="Deck intent override">
+            <button type="button" class="bracket-intent-btn ${info.intent === 'b1' ? 'active' : ''}" data-bracket-intent="b1">B1 Exhibition</button>
+            <button type="button" class="bracket-intent-btn ${info.intent === 'auto' ? 'active' : ''}" data-bracket-intent="auto">Auto (B2–B4)</button>
+            <button type="button" class="bracket-intent-btn ${info.intent === 'b5' ? 'active' : ''}" data-bracket-intent="b5">B5 cEDH</button>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-copy-bracket">Copy Rule 0 / Bracket</button>
+        </div>
+      </div>
+
+      <div class="bracket-meter" role="list" aria-label="Commander Brackets 1 to 5">
+        ${brackets.map(b => `
+          <div class="bracket-step b${b.level} ${b.level === info.level ? 'active' : ''}" role="listitem" aria-current="${b.level === info.level ? 'step' : 'false'}">
+            <div class="bracket-step-top">
+              <span class="bracket-step-num">B${b.level}</span>
+              <span style="font-size:10.5px;color:var(--text-3);">${esc(b.typicalWinTurn || '')}</span>
+            </div>
+            <div class="bracket-step-name">${esc(b.name)}</div>
+            <div class="bracket-step-sub">${esc(b.level === 1 ? 'Ultra-casual theme' : b.level === 2 ? 'Precon baseline' : b.level === 3 ? '1–3 Game Changers' : b.level === 4 ? '4+ GC / MLD / Combos' : 'Competitive metagame')}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="bracket-why-box">
+        <div class="bracket-why-main"><strong>Why Bracket ${info.level}?</strong> ${esc(info.whyText)}</div>
+        ${info.b1Warning ? `
+          <div class="bracket-advisory warn">
+            <strong>Bracket 1 limit exceeded:</strong> This list includes cards above Bracket 1's strict 0 Game Changer / 0 Extra Turn / 0 Combo limit — showing <strong>Bracket ${info.level} (${esc(info.meta.name)})</strong> until trimmed.
+          </div>
+        ` : ''}
+        ${info.cedhSignal && info.level < 5 ? `
+          <div class="bracket-advisory cedh">
+            <strong>cEDH Signal Detected:</strong> ${info.gameChangers.length} Game Changers + ${info.cedhFastMana.length} cEDH fast-mana staples${info.earlyCombos.length ? ' + early 2-card wincon' : ` + ${info.tutors.length} nonland tutors`}. Switch intent to <strong>B5 cEDH</strong> above if tuned for the competitive metagame.
+          </div>
+        ` : ''}
+        <div class="bracket-intent-foot">Per official Wizards rules, Bracket 1 (Exhibition) and Bracket 5 (cEDH) share card pools with Brackets 2 and 4 and reflect deck-building intent.</div>
+      </div>
+
+      <div class="bracket-metrics">
+        <div class="bracket-metric-row">
+          <div class="bracket-metric-left">
+            <div class="bracket-metric-title">Game Changers <span class="bracket-metric-count ${gcCls}">${info.gameChangers.length}</span></div>
+            <div class="bracket-metric-rule">0 = B1/B2 · 1–3 = B3 · 4+ = B4+ (59 official cards)</div>
+          </div>
+          <div class="bracket-chips-wrap">${chipHtml(info.gameChangers, 'gc')}</div>
+        </div>
+
+        <div class="bracket-metric-row">
+          <div class="bracket-metric-left">
+            <div class="bracket-metric-title">Mass Land Denial <span class="bracket-metric-count ${mldCls}">${info.mld.length}</span></div>
+            <div class="bracket-metric-rule">0 = B1–B3 · 1+ = B4+</div>
+          </div>
+          <div class="bracket-chips-wrap">${chipHtml(info.mld, 'mld')}</div>
+        </div>
+
+        <div class="bracket-metric-row">
+          <div class="bracket-metric-left">
+            <div class="bracket-metric-title">Extra Turns <span class="bracket-metric-count ${etCls}">${etAll.length}</span></div>
+            <div class="bracket-metric-rule">0 = B1 · 1–2 no chaining = B2/B3 · 3+ or repeatable = B4+</div>
+          </div>
+          <div class="bracket-chips-wrap">${chipHtml(etAll, info.repeatableExtraTurns.length ? 'gc' : '')}</div>
+        </div>
+
+        <div class="bracket-metric-row">
+          <div class="bracket-metric-left">
+            <div class="bracket-metric-title">2-Card Infinite Combos <span class="bracket-metric-count ${comboCls}">${info.combos.length}</span></div>
+            <div class="bracket-metric-rule">0 = B1/B2 · Late-game = B3 · Early-game = B4+</div>
+          </div>
+          <div class="bracket-chips-wrap">${combosHtml}</div>
+        </div>
+
+        <div class="bracket-metric-row">
+          <div class="bracket-metric-left">
+            <div class="bracket-metric-title">Nonland Tutors <span class="bracket-metric-count">${info.tutors.length}</span></div>
+            <div class="bracket-metric-rule">Tracked transparently for Rule 0 (land ramp excluded)</div>
+          </div>
+          <div class="bracket-chips-wrap">${chipHtml(info.tutors)}</div>
+        </div>
+      </div>
+    `;
+  }
+
   // ==================== HEADER RENDER ====================
   function renderHeader(deck, stats) {
     const isStart = state.activeView === 'start' || !deck;
@@ -1823,6 +2565,7 @@
     const pipsEl = document.getElementById('header-pips');
     const tabsEl = document.getElementById('workspace-tabs');
     const countPill = document.getElementById('deck-count-pill');
+    const bracketPill = document.getElementById('deck-bracket-pill');
     const cutBtn = document.getElementById('toggle-cut-mode');
     const mobileNav = document.getElementById('mobile-bottom-nav');
     const mobileCutBtn = document.getElementById('btn-mobile-cut-mode');
@@ -1834,6 +2577,7 @@
       pipsEl.innerHTML = '';
       tabsEl.hidden = true;
       countPill.hidden = true;
+      if (bracketPill) bracketPill.hidden = true;
       cutBtn.hidden = true;
       if (mobileNav) mobileNav.hidden = true;
       return;
@@ -1843,6 +2587,18 @@
     countPill.hidden = false;
     cutBtn.hidden = false;
     if (mobileNav) mobileNav.hidden = false;
+
+    if (bracketPill) {
+      if (deck.format === 'commander') {
+        const bInfo = evaluateCommanderBracket(deck);
+        bracketPill.hidden = false;
+        bracketPill.className = `bracket-pill b${bInfo.level}`;
+        bracketPill.textContent = `B${bInfo.level} · ${bInfo.meta.name}`;
+        bracketPill.title = `${bInfo.whyText} Click to inspect Official Commander Bracket breakdown.`;
+      } else {
+        bracketPill.hidden = true;
+      }
+    }
 
     const leadCard = stats.cmdr || deck.mainboard[0];
     if (leadCard) {
@@ -1874,6 +2630,14 @@
   function renderDeck(deck, stats) {
     const savePill = document.getElementById('save-status-pill');
     if (savePill) savePill.textContent = deck.isSample ? 'Starter' : 'Saved ✓';
+    const histBtn = document.getElementById('btn-open-history');
+    const histBadge = document.getElementById('history-badge');
+    if (histBtn && histBadge) {
+      const uncommittedCount = countDiffChanges(getUncommittedDiff(deck));
+      histBtn.classList.toggle('has-changes', uncommittedCount > 0);
+      histBadge.hidden = uncommittedCount === 0;
+      if (uncommittedCount > 0) histBadge.textContent = String(uncommittedCount);
+    }
     const over = stats.total - deck.targetSize;
     const cutBar = document.getElementById('cut-bar');
     const buildBar = document.getElementById('build-bar');
@@ -2158,6 +2922,7 @@
 
     document.getElementById('avg-mv-pill').textContent = `Avg MV ${stats.avgMV.toFixed(2)}`;
     document.getElementById('land-count-pill').textContent = `${stats.lands} Lands`;
+    renderBracketPanel(deck);
 
     // Mana Curve
     const keys = [1, 2, 3, 4, 5, 6];
@@ -2871,6 +3636,12 @@
     if (el.dataset.curveId !== undefined && deck) {
       return hydrateOracle(deck.mainboard.find(x => x.id === el.dataset.curveId) || null);
     }
+    if (el.dataset.historyCardName !== undefined) {
+      return hydrateOracle(resolveCardForSnapshot({ name: el.dataset.historyCardName }, deck));
+    }
+    if (el.dataset.bracketCardName !== undefined) {
+      return hydrateOracle(resolveCardForSnapshot({ name: el.dataset.bracketCardName }, deck));
+    }
     if (el.dataset.cardId !== undefined && deck) {
       const c = deck.mainboard.find(x => x.id === el.dataset.cardId)
         || deck.considering.find(x => x.id === el.dataset.cardId);
@@ -2964,7 +3735,7 @@
   }
 
   function bindHoverPopover() {
-    const SELECTOR = '.start-cmdr-card[data-pick-cmdr], .card-tile[data-card-id], .list-row[data-card-id], .tray-item[data-card-id], .qa-row[data-qa-idx], .curve-thumb[data-curve-id], .hand-card-tile[data-hand-uid], .played-chip[data-played-idx], .shop-row[data-card-id]';
+    const SELECTOR = '.start-cmdr-card[data-pick-cmdr], .card-tile[data-card-id], .list-row[data-card-id], .tray-item[data-card-id], .qa-row[data-qa-idx], .curve-thumb[data-curve-id], .hand-card-tile[data-hand-uid], .played-chip[data-played-idx], .shop-row[data-card-id], .history-diff-card[data-history-card-name], .bracket-card-chip[data-bracket-card-name]';
 
     document.addEventListener('pointerover', e => {
       if (e.pointerType === 'touch') return;
@@ -3511,15 +4282,20 @@
       return base;
     };
 
+    const now = toIsoTime();
     const newDeck = {
-      id: `deck-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      id: makeUuid(),
       name: parsed.deckName,
       format: parsed.format,
       targetSize: parsed.format === 'commander' ? 100 : 60,
       colors: [],
       isSample: false,
+      schemaVersion: DECK_SCHEMA_VERSION,
+      ownerId: null,
+      syncState: 'local',
       ownedNames: [],
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       mainboard: [],
       considering: []
     };
@@ -3551,7 +4327,7 @@
     }
 
     // Infer deck colors if not set by Commander
-    normalizeDeckCards(newDeck);
+    ensureDeckSchemaV2(newDeck, filename ? `Imported from ${filename}` : 'Imported from .txt');
     if (!newDeck.colors.length) {
       const colSet = new Set();
       newDeck.mainboard.forEach(c => {
@@ -3579,6 +4355,395 @@
     const totalMain = newDeck.mainboard.reduce((s, c) => s + (c.qty || 1), 0);
     const fmtText = newDeck.format === 'commander' ? 'Commander' : '60-Card';
     showToast(`Loaded "${newDeck.name}" — ${totalMain} cards (${fmtText}) saved to My Saved Decks!`);
+  }
+
+  // ==================== ACCOUNT-READY DECK HISTORY & SNAPSHOTS MODAL ====================
+  function formatExactTimestamp(iso) {
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function openHistoryModal() {
+    const deck = getActiveDeck();
+    if (!deck) return;
+    ensureDeckSchemaV2(deck);
+    hideHoverPopover();
+    const uncommitted = countDiffChanges(getUncommittedDiff(deck));
+    const latest = getLatestSnapshot(deck);
+    state.history.selectedId = uncommitted > 0 ? '__live__' : (latest ? latest.id : null);
+    document.getElementById('history-modal').hidden = false;
+    const noteEl = document.getElementById('history-note-input');
+    if (noteEl) noteEl.value = '';
+    renderHistoryModal();
+  }
+
+  function closeHistoryModal() {
+    document.getElementById('history-modal').hidden = true;
+    hideHoverPopover();
+  }
+
+  function saveManualSnapshot() {
+    let deck = getActiveDeck();
+    if (!deck) return;
+    if (deck.isSample && deck.id !== 'sample-raffine') {
+      deck = ensureEditableDeckCopy();
+    }
+    ensureDeckSchemaV2(deck);
+    const noteEl = document.getElementById('history-note-input');
+    const rawNote = noteEl ? noteEl.value.trim() : '';
+    const entry = appendDeckSnapshot(deck, { note: rawNote, auto: false });
+    if (noteEl) noteEl.value = '';
+    state.history.selectedId = entry.id;
+    persistState();
+    renderAll();
+    renderHistoryModal();
+    showToast(`Saved snapshot v${entry.version}${rawNote ? ` — "${rawNote}"` : ''}.`);
+  }
+
+  function renderHistoryDiffCardRow(item, kind, deck) {
+    const resolved = resolveCardForSnapshot(item, deck) || { id: canonicalCardId(item.name), name: item.name };
+    const sign = kind === 'add' ? `+${item.delta || 1}` : `−${item.delta || 1}`;
+    return `
+      <div class="history-diff-card ${kind}" data-history-card-name="${esc(item.name)}" title="${esc(item.name)}">
+        <div class="history-diff-card-left">
+          <img class="history-diff-thumb" src="${getCardImgUrl(resolved, 'art')}" alt="" loading="lazy" />
+          <span class="history-diff-sign">${sign}</span>
+          <span class="history-diff-name">${esc(item.name)}</span>
+        </div>
+        ${renderManaCost(resolved.cost || '')}
+      </div>
+    `;
+  }
+
+  function renderHistoryModal() {
+    const modal = document.getElementById('history-modal');
+    if (!modal || modal.hidden) return;
+    const deck = getActiveDeck();
+    if (!deck) return;
+    ensureDeckSchemaV2(deck);
+
+    const history = deck.history || [];
+    const latest = getLatestSnapshot(deck);
+    const liveDiff = getUncommittedDiff(deck);
+    const liveMainAdd = liveDiff.added.reduce((s, x) => s + (x.delta || 1), 0);
+    const liveMainRem = liveDiff.removed.reduce((s, x) => s + (x.delta || 1), 0);
+    const liveConsAdd = liveDiff.consideringAdded.reduce((s, x) => s + (x.delta || 1), 0);
+    const liveConsRem = liveDiff.consideringRemoved.reduce((s, x) => s + (x.delta || 1), 0);
+    const liveTotalChanges = countDiffChanges(liveDiff);
+    const curTotal = (deck.mainboard || []).reduce((s, c) => s + (c.qty || 1), 0);
+
+    document.getElementById('history-modal-sub').textContent =
+      `${deck.name} · v${latest ? latest.version : 1} · ${curTotal} / ${deck.targetSize} cards`;
+    document.getElementById('history-count-meta').textContent =
+      `${history.length} / ${MAX_HISTORY_SNAPSHOTS} saved`;
+
+    // Uncommitted status row
+    const statusEl = document.getElementById('history-uncommitted-status');
+    if (liveTotalChanges === 0) {
+      statusEl.innerHTML = `
+        <div class="history-status-pills">
+          <span class="history-pill uptodate">Up to date with v${latest ? latest.version : 1} ✓</span>
+        </div>
+        <span style="font-size:11.5px;color:var(--text-3);">Save a named milestone anytime</span>
+      `;
+    } else {
+      const pills = [];
+      if (liveMainAdd > 0) pills.push(`<span class="history-pill add">+${liveMainAdd} Added</span>`);
+      if (liveMainRem > 0) pills.push(`<span class="history-pill rem">−${liveMainRem} Removed</span>`);
+      if (liveConsAdd > 0 || liveConsRem > 0) {
+        pills.push(`<span class="history-pill muted">Considering +${liveConsAdd} / −${liveConsRem}</span>`);
+      }
+      statusEl.innerHTML = `
+        <div class="history-status-pills">
+          <strong style="color:var(--gold);font-size:12px;">Unsaved changes:</strong>
+          ${pills.join('')}
+        </div>
+        <span style="font-size:11.5px;color:var(--text-3);">Since v${latest ? latest.version : 1}</span>
+      `;
+    }
+
+    // Ensure selectedId is valid
+    if (state.history.selectedId === '__live__' && liveTotalChanges === 0) {
+      state.history.selectedId = latest ? latest.id : null;
+    } else if (state.history.selectedId !== '__live__' && !history.some(h => h.id === state.history.selectedId)) {
+      state.history.selectedId = liveTotalChanges > 0 ? '__live__' : (latest ? latest.id : null);
+    }
+
+    // Timeline list (newest first, with optional live uncommitted item at top)
+    const timelineEl = document.getElementById('history-timeline');
+    let timelineHtml = '';
+    if (liveTotalChanges > 0) {
+      const active = state.history.selectedId === '__live__';
+      timelineHtml += `
+        <button type="button" class="history-entry is-live ${active ? 'active' : ''}" data-history-select="__live__">
+          <div class="history-entry-top">
+            <div class="history-ver-wrap">
+              <span class="history-ver-badge">Unsaved</span>
+            </div>
+            <span class="history-time">Live edits</span>
+          </div>
+          <div class="history-entry-note">Current working decklist</div>
+          <div class="history-entry-meta">
+            <span>${curTotal} cards</span>
+            <span class="history-delta-inline">
+              ${liveMainAdd > 0 ? `<span class="d-add">+${liveMainAdd}</span>` : ''}
+              ${liveMainRem > 0 ? `<span class="d-rem">−${liveMainRem}</span>` : ''}
+              ${(liveMainAdd === 0 && liveMainRem === 0) ? `<span>Considering ±${liveConsAdd + liveConsRem}</span>` : ''}
+            </span>
+          </div>
+        </button>
+      `;
+    }
+
+    const newestFirst = [...history].reverse();
+    timelineHtml += newestFirst.map(h => {
+      const active = state.history.selectedId === h.id;
+      const addN = (h.diff?.added || []).reduce((s, x) => s + (x.delta || 1), 0);
+      const remN = (h.diff?.removed || []).reduce((s, x) => s + (x.delta || 1), 0);
+      const consN = (h.diff?.consideringAdded || []).reduce((s, x) => s + (x.delta || 1), 0)
+        + (h.diff?.consideringRemoved || []).reduce((s, x) => s + (x.delta || 1), 0);
+      return `
+        <button type="button" class="history-entry ${active ? 'active' : ''}" data-history-select="${esc(h.id)}">
+          <div class="history-entry-top">
+            <div class="history-ver-wrap">
+              <span class="history-ver-badge">v${h.version}</span>
+              ${h.auto ? '<span class="history-auto-tag">Auto</span>' : ''}
+            </div>
+            <span class="history-time" title="${esc(formatExactTimestamp(h.createdAt))}">${esc(formatRelativeTime(h.createdAt, ''))}</span>
+          </div>
+          <div class="history-entry-note" title="${esc(h.note)}">${esc(h.note)}</div>
+          <div class="history-entry-meta">
+            <span>${h.cardCount || 0} cards</span>
+            <span class="history-delta-inline">
+              ${h.version === 1
+                ? '<span>Baseline</span>'
+                : (addN > 0 || remN > 0)
+                  ? `${addN > 0 ? `<span class="d-add">+${addN}</span>` : ''}${remN > 0 ? `<span class="d-rem">−${remN}</span>` : ''}`
+                  : consN > 0
+                    ? `<span>Tray ±${consN}</span>`
+                    : '<span>No diff</span>'}
+            </span>
+          </div>
+        </button>
+      `;
+    }).join('');
+    timelineEl.innerHTML = timelineHtml;
+
+    // Diff Inspector pane
+    const diffPanel = document.getElementById('history-diff-panel');
+    const isLiveSel = state.history.selectedId === '__live__';
+    const selectedEntry = isLiveSel ? null : history.find(h => h.id === state.history.selectedId) || latest;
+
+    if (isLiveSel) {
+      diffPanel.innerHTML = `
+        <div class="history-diff-head">
+          <div>
+            <h3 class="history-diff-title">Unsaved Edits (vs v${latest ? latest.version : 1})</h3>
+            <p class="history-diff-sub">${curTotal} cards in mainboard · Enter a note above to save as v${(latest ? latest.version : 0) + 1}</p>
+          </div>
+        </div>
+        ${renderHistoryDiffBody(liveDiff, deck, false, null)}
+      `;
+    } else if (selectedEntry) {
+      const snapDiffFromCurrent = computeSnapshotDiff(selectedEntry.snapshot, buildCompactSnapshot(deck));
+      const matchesCurrent = countDiffChanges(snapDiffFromCurrent) === 0;
+      diffPanel.innerHTML = `
+        <div class="history-diff-head">
+          <div>
+            <h3 class="history-diff-title">v${selectedEntry.version} — ${esc(selectedEntry.note)}</h3>
+            <p class="history-diff-sub">${esc(formatExactTimestamp(selectedEntry.createdAt))} · ${selectedEntry.cardCount || 0} cards${selectedEntry.snapshot?.commanderName ? ` · Commander: ${esc(selectedEntry.snapshot.commanderName)}` : ''}</p>
+          </div>
+          ${matchesCurrent
+            ? '<button type="button" class="btn btn-sm btn-ghost" disabled>Current Version ✓</button>'
+            : `<button type="button" class="btn btn-sm btn-primary" data-history-restore="${esc(selectedEntry.id)}">Restore This Version</button>`}
+        </div>
+        ${renderHistoryDiffBody(selectedEntry.diff, deck, selectedEntry.version === 1, selectedEntry)}
+      `;
+    }
+  }
+
+  function renderHistoryDiffBody(diff, deck, isBaseline, entry) {
+    const added = diff?.added || [];
+    const removed = diff?.removed || [];
+    const consAdd = diff?.consideringAdded || [];
+    const consRem = diff?.consideringRemoved || [];
+    const hasChanges = added.length || removed.length || consAdd.length || consRem.length;
+
+    if (isBaseline && !hasChanges && entry) {
+      const cards = entry.snapshot?.cards || [];
+      const sampleCards = cards.slice(0, 8);
+      return `
+        <div class="history-baseline-box">
+          <strong>v1 Baseline Snapshot</strong>
+          <span>Captured ${entry.cardCount || 0} mainboard cards${(entry.snapshot?.considering || []).length ? ` and ${entry.snapshot.considering.length} Considering cards` : ''}. Every future edit is tracked relative to this baseline so you can safely roll back anytime.</span>
+        </div>
+        ${sampleCards.length ? `
+          <div class="history-diff-section">
+            <div class="history-diff-sec-head muted">Snapshot Highlights (${cards.length} unique entries)</div>
+            <div class="history-diff-list">
+              ${sampleCards.map(c => renderHistoryDiffCardRow({ id: c.id, name: c.name, delta: c.qty || 1 }, 'add', deck)).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (!hasChanges) {
+      return '<div class="empty-msg" style="padding:18px 12px;">No card changes recorded in this snapshot (milestone save).</div>';
+    }
+
+    let html = '';
+    if (added.length) {
+      const addSum = added.reduce((s, x) => s + (x.delta || 1), 0);
+      html += `
+        <div class="history-diff-section">
+          <div class="history-diff-sec-head add">+ Added to Deck (${addSum})</div>
+          <div class="history-diff-list">
+            ${added.map(item => renderHistoryDiffCardRow(item, 'add', deck)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    if (removed.length) {
+      const remSum = removed.reduce((s, x) => s + (x.delta || 1), 0);
+      html += `
+        <div class="history-diff-section">
+          <div class="history-diff-sec-head rem">− Removed from Deck (${remSum})</div>
+          <div class="history-diff-list">
+            ${removed.map(item => renderHistoryDiffCardRow(item, 'rem', deck)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    if (consAdd.length || consRem.length) {
+      html += `
+        <div class="history-diff-section">
+          <div class="history-diff-sec-head muted">Considering Tray Changes</div>
+          <div class="history-diff-list">
+            ${consAdd.map(item => renderHistoryDiffCardRow(item, 'add', deck)).join('')}
+            ${consRem.map(item => renderHistoryDiffCardRow(item, 'rem', deck)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    return html;
+  }
+
+  // ==================== ACCOUNT-READY EXPORT / IMPORT HELPER ====================
+  function buildAccountTransferPayload(options = {}) {
+    const includeSamples = Boolean(options.includeSamples);
+    let targetDecks = state.decks.filter(d => includeSamples || !d.isSample);
+    if (!targetDecks.length && options.fallbackToActive) {
+      const active = getActiveDeck();
+      if (active) targetDecks = [active];
+    }
+    const decksOut = targetDecks.map(d => {
+      const copy = ensureDeckSchemaV2(clone(d));
+      if (!copy.isSample && !isUuid(copy.id)) copy.id = makeUuid();
+      return {
+        id: copy.id,
+        schemaVersion: DECK_SCHEMA_VERSION,
+        ownerId: copy.ownerId ?? null,
+        syncState: copy.syncState || 'local',
+        name: copy.name,
+        format: copy.format || 'commander',
+        targetSize: copy.targetSize || (copy.format === 'standard60' ? 60 : 100),
+        colors: Array.isArray(copy.colors) ? [...copy.colors] : [],
+        sourcePreconId: copy.sourcePreconId || undefined,
+        bracketIntent: copy.bracketIntent || 'auto',
+        createdAt: toIsoTime(copy.createdAt),
+        updatedAt: toIsoTime(copy.updatedAt),
+        ownedNames: Array.isArray(copy.ownedNames) ? [...copy.ownedNames] : [],
+        mainboard: copy.mainboard,
+        considering: copy.considering,
+        history: copy.history
+      };
+    });
+    return {
+      schemaVersion: DECK_SCHEMA_VERSION,
+      exportedAt: toIsoTime(),
+      ownerId: null,
+      syncState: 'local',
+      source: 'topdeck-web',
+      decks: decksOut,
+      cardCache: clone(cardMetaCache)
+    };
+  }
+
+  function importAccountTransferPayload(rawPayload) {
+    const payload = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+    if (!payload || !Array.isArray(payload.decks)) {
+      throw new Error('Invalid Topdeck JSON backup: missing decks array.');
+    }
+    if (payload.cardCache && typeof payload.cardCache === 'object') {
+      Object.entries(payload.cardCache).forEach(([k, v]) => {
+        if (v && v.name) cardMetaCache[normCardName(k)] = clone(v);
+      });
+      saveCardMetaCache();
+    }
+
+    let imported = 0;
+    let updated = 0;
+    let lastImportedId = null;
+
+    payload.decks.forEach(rawDeck => {
+      if (!rawDeck || !rawDeck.name) return;
+      const incoming = clone(rawDeck);
+      incoming.isSample = false;
+      incoming.isPrecon = false;
+      if (!isUuid(incoming.id)) incoming.id = makeUuid();
+      ensureDeckSchemaV2(incoming, 'Imported from JSON backup');
+
+      const existingIdx = state.decks.findIndex(d => !d.isSample && d.id === incoming.id);
+      if (existingIdx !== -1) {
+        state.decks[existingIdx] = incoming;
+        updated += 1;
+      } else {
+        state.decks.unshift(incoming);
+        imported += 1;
+      }
+      lastImportedId = incoming.id;
+    });
+
+    if (lastImportedId && (!state.activeDeckId || state.activeView === 'start')) {
+      state.activeDeckId = lastImportedId;
+    }
+    persistState();
+    renderAll();
+    renderHistoryModal();
+    return { imported, updated, totalDecks: state.decks.filter(d => !d.isSample).length };
+  }
+
+  function downloadBackupJson() {
+    const payload = buildAccountTransferPayload({ fallbackToActive: true });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `topdeck-backup-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Exported ${payload.decks.length} deck${payload.decks.length === 1 ? '' : 's'} + full history as JSON.`);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.TopdeckAccountTransfer = {
+      schemaVersion: DECK_SCHEMA_VERSION,
+      exportPayload: buildAccountTransferPayload,
+      importPayload: importAccountTransferPayload
+    };
+    window.TopdeckBrackets = {
+      evaluate: evaluateCommanderBracket,
+      data: OFFICIAL_BRACKETS_DATA
+    };
   }
 
   // ==================== MOBILE CARD DETAIL BOTTOM SHEET (TAP-TO-INSPECT) ====================
@@ -3722,6 +4887,8 @@
           </div>
         </div>
       `;
+    } else if (ctx === 'preview') {
+      actionsHtml = '';
     } else if (deck) {
       const liveCard = deck.mainboard.find(c => c.id === card.id)
         || deck.considering.find(c => c.id === card.id)
@@ -3827,6 +4994,14 @@
     document.getElementById('brand-home').addEventListener('click', openStartScreen);
     document.getElementById('open-new-deck').addEventListener('click', openStartScreen);
     document.getElementById('deck-switcher').addEventListener('change', e => selectDeck(e.target.value));
+    const bracketPillBtn = document.getElementById('deck-bracket-pill');
+    if (bracketPillBtn) {
+      bracketPillBtn.addEventListener('click', () => {
+        switchView('stats');
+        const panel = document.getElementById('bracket-panel');
+        if (panel && !panel.hidden) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
@@ -4112,7 +5287,57 @@
       }
     });
 
-    // Deck Toolbar: Save Copy & Buy / Local
+    // Deck Toolbar: History, Save Copy & Buy / Local
+    document.getElementById('btn-open-history').addEventListener('click', openHistoryModal);
+    document.getElementById('history-close').addEventListener('click', closeHistoryModal);
+    document.getElementById('history-modal').addEventListener('click', e => {
+      if (e.target.id === 'history-modal') closeHistoryModal();
+    });
+    document.getElementById('history-save-form').addEventListener('submit', e => {
+      e.preventDefault();
+      saveManualSnapshot();
+    });
+    document.getElementById('history-timeline').addEventListener('click', e => {
+      const btn = e.target.closest('[data-history-select]');
+      if (!btn) return;
+      state.history.selectedId = btn.dataset.historySelect;
+      renderHistoryModal();
+    });
+    document.getElementById('history-diff-panel').addEventListener('click', e => {
+      const restoreBtn = e.target.closest('[data-history-restore]');
+      if (restoreBtn) {
+        const d = getActiveDeck();
+        if (d) restoreDeckVersion(d, restoreBtn.dataset.historyRestore);
+        return;
+      }
+      const cardRow = e.target.closest('[data-history-card-name]');
+      if (cardRow && isMobileViewport()) {
+        const d = getActiveDeck();
+        const card = resolveCardForSnapshot({ name: cardRow.dataset.historyCardName }, d);
+        if (card) openMobileCardSheet(card, 'preview');
+      }
+    });
+    document.getElementById('btn-backup-json').addEventListener('click', downloadBackupJson);
+    const jsonFileInput = document.getElementById('json-file-input');
+    document.getElementById('btn-import-json').addEventListener('click', () => {
+      if (jsonFileInput) jsonFileInput.click();
+    });
+    if (jsonFileInput) {
+      jsonFileInput.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const res = importAccountTransferPayload(text);
+          showToast(`Imported ${res.imported} new & updated ${res.updated} deck(s) with history!`);
+        } catch (_) {
+          showToast('Could not import that JSON backup file.');
+        } finally {
+          jsonFileInput.value = '';
+        }
+      });
+    }
+
     document.getElementById('btn-save-copy').addEventListener('click', () => {
       const d = getActiveDeck();
       if (d) duplicateDeck(d.id, true);
@@ -4236,7 +5461,27 @@
       }
     });
 
-    // Stats View
+    // Stats View + Official Commander Bracket Panel
+    document.getElementById('bracket-panel').addEventListener('click', e => {
+      const d = getActiveDeck();
+      if (!d) return;
+      const intentBtn = e.target.closest('[data-bracket-intent]');
+      if (intentBtn) {
+        d.bracketIntent = intentBtn.dataset.bracketIntent;
+        persistState();
+        renderAll();
+        return;
+      }
+      if (e.target.closest('#btn-copy-bracket')) {
+        copyRule0BracketSummary(d);
+        return;
+      }
+      const chip = e.target.closest('[data-bracket-card-name]');
+      if (chip && isMobileViewport()) {
+        const card = resolveCardForSnapshot({ name: chip.dataset.bracketCardName }, d);
+        if (card) openMobileCardSheet(card, 'preview');
+      }
+    });
     document.getElementById('curve-chart').addEventListener('click', e => {
       const col = e.target.closest('[data-mv]');
       if (!col) return;
@@ -4361,6 +5606,11 @@
       const mobileSheet = document.getElementById('mobile-card-sheet');
       if (mobileSheet && !mobileSheet.hidden) {
         if (e.key === 'Escape') { e.preventDefault(); closeMobileCardSheet(); }
+        return;
+      }
+      const historyModal = document.getElementById('history-modal');
+      if (historyModal && !historyModal.hidden) {
+        if (e.key === 'Escape') { e.preventDefault(); closeHistoryModal(); }
         return;
       }
       const buyModal = document.getElementById('buy-modal');
