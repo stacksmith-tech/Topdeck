@@ -263,8 +263,58 @@
   const QA_PAGE_CHUNK = 48;
   const CMDR_PAGE_SIZE = 6;
 
+  // Start Screen Playstyle Suggestions for picking a Commander
+  const PLAYSTYLE_PRESETS = {
+    popular: {
+      query: '',
+      tip: 'Most popular legal Commanders across all playstyles — pick a theme above to narrow your options.'
+    },
+    equipment: {
+      query: '(o:equipment or o:equipped or o:aura)',
+      tip: 'Equipment / Voltron: Suit up your Commander with swords & aura buffs — great match for Limit Break (Cloud)!'
+    },
+    big: {
+      query: '(t:dinosaur or t:dragon or o:"power 4 or greater" or o:"power 5 or greater")',
+      tip: 'Big Creatures & Stompy: Ramp into massive Dinosaurs, Dragons, and power-matters finishers like Veloci-Ramp-Tor.'
+    },
+    counters: {
+      query: '(o:"+1/+1 counter" or o:proliferate)',
+      tip: '+1/+1 Counters & Proliferate: Grow an unstoppable board every turn — great match for Counter Blitz (Tidus)!'
+    },
+    graveyard: {
+      query: '(o:graveyard or o:mill or o:"return target creature card")',
+      tip: 'Graveyard & Reanimator: Treat your graveyard as a second hand and cheat massive threats back into play.'
+    },
+    tokens: {
+      query: '(o:"create a" o:"token" or o:"creature token")',
+      tip: 'Go-Wide Tokens: Flood the battlefield with creature tokens and close out pods with anthems or burn.'
+    },
+    spellslinger: {
+      query: '(o:"instant or sorcery" or o:prowess or o:magecraft)',
+      tip: 'Spellslinger: Chain cheap instants & sorceries for explosive card draw, tokens, and storm payoffs.'
+    },
+    tribal: {
+      query: '(t:elf or t:goblin or t:merfolk or t:vampire or t:zombie or t:dragon or t:dinosaur)',
+      tip: 'Kindred / Tribal: Build around an iconic creature type with lords, cost reducers, and synergy payoffs.'
+    }
+  };
+
   const ORACLE_BY_NAME = {"Raffine, Scheming Seer":{"oracle":"Flying, ward {1}\nWhenever you attack, target attacking creature connives X, where X is the number of attacking creatures. (Draw X cards, then discard X cards. Put a +1/+1 counter on that creature for each nonland card discarded this way.)","typeLine":"Legendary Creature — Sphinx Demon","pt":"1/4"},"Command Tower":{"oracle":"{T}: Add one mana of any color in your commander's color identity.","typeLine":"Land","pt":""},"Raffine's Tower":{"oracle":"({T}: Add {W}, {U}, or {B}.)\nThis land enters tapped.\nCycling {3} ({3}, Discard this card: Draw a card.)","typeLine":"Land — Plains Island Swamp","pt":""},"Hallowed Fountain":{"oracle":"({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","typeLine":"Land — Plains Island","pt":""},"Watery Grave":{"oracle":"({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","typeLine":"Land — Island Swamp","pt":""},"Godless Shrine":{"oracle":"({T}: Add {W} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","typeLine":"Land — Plains Swamp","pt":""},"Flooded Strand":{"oracle":"{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle.","typeLine":"Land","pt":""},"Polluted Delta":{"oracle":"{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it onto the battlefield, then shuffle.","typeLine":"Land","pt":""},"Marsh Flats":{"oracle":"{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Swamp card, put it onto the battlefield, then shuffle.","typeLine":"Land","pt":""},"Morphic Pool":{"oracle":"This land enters tapped unless you have two or more opponents.\n{T}: Add {U} or {B}.","typeLine":"Land","pt":""},"Sea of Clouds":{"oracle":"This land enters tapped unless you have two or more opponents.\n{T}: Add {W} or {U}.","typeLine":"Land","pt":""},"Vault of Champions":{"oracle":"This land enters tapped unless you have two or more opponents.\n{T}: Add {W} or {B}.","typeLine":"Land","pt":""},"Adarkar Wastes":{"oracle":"{T}: Add {C}.\n{T}: Add {W} or {U}. This land deals 1 damage to you.","typeLine":"Land","pt":""},"Underground River":{"oracle":"{T}: Add {C}.\n{T}: Add {U} or {B}. This land deals 1 damage to you.","typeLine":"Land","pt":""},"Caves of Koilos":{"oracle":"{T}: Add {C}.\n{T}: Add {W} or {B}. This land deals 1 damage to you.","typeLine":"Land","pt":""},"Deserted Beach":{"oracle":"This land enters tapped unless you control two or more other lands.\n{T}: Add {W} or {U}.","typeLine":"Land","pt":""},"Shipwreck Marsh":{"oracle":"This land enters tapped unless you control two or more other lands.\n{T}: Add {U} or {B}.","typeLine":"Land","pt":""},"Shattered Sanctum":{"oracle":"This land enters tapped unless you control two or more other lands.\n{T}: Add {W} or {B}.","typeLine":"Land","pt":""},"Glacial Fortress":{"oracle":"This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.","typeLine":"Land","pt":""},"Drowned Catacomb":{"oracle":"This land enters tapped unless you control an Island or a Swamp.\n{T}: Add {U} or {B}.","typeLine":"Land","pt":""},"Isolated Chapel":{"oracle":"This land enters tapped unless you control a Plains or a Swamp.\n{T}: Add {W} or {B}.","typeLine":"Land","pt":""},"Exotic Orchard":{"oracle":"{T}: Add one mana of any color that a land an opponent controls could produce.","typeLine":"Land","pt":""},"Mana Confluence":{"oracle":"{T}, Pay 1 life: Add one mana of any color.","typeLine":"Land","pt":""},"Silent Clearing":{"oracle":"{T}, Pay 1 life: Add {W} or {B}.\n{1}, {T}, Sacrifice this land: Draw a card.","typeLine":"Land","pt":""},"Otawara, Soaring City":{"oracle":"{T}: Add {U}.\nChannel — {3}{U}, Discard this card: Return target artifact, creature, enchantment, or planeswalker to its owner's hand. This ability costs {1} less to activate for each legendary creature you control.","typeLine":"Legendary Land","pt":""},"Takenuma, Abandoned Mire":{"oracle":"{T}: Add {B}.\nChannel — {3}{B}, Discard this card: Mill three cards, then return a creature or planeswalker card from your graveyard to your hand. This ability costs {1} less to activate for each legendary creature you control.","typeLine":"Legendary Land","pt":""},"Eiganjo, Seat of the Empire":{"oracle":"{T}: Add {W}.\nChannel — {2}{W}, Discard this card: It deals 4 damage to target attacking or blocking creature. This ability costs {1} less to activate for each legendary creature you control.","typeLine":"Legendary Land","pt":""},"Bojuka Bog":{"oracle":"This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.","typeLine":"Land","pt":""},"Cephalid Coliseum":{"oracle":"{T}: Add {U}. This land deals 1 damage to you.\nThreshold — {U}, {T}, Sacrifice this land: Target player draws three cards, then discards three cards. Activate only if there are seven or more cards in your graveyard.","typeLine":"Land","pt":""},"Reliquary Tower":{"oracle":"You have no maximum hand size.\n{T}: Add {C}.","typeLine":"Land","pt":""},"Plains":{"oracle":"({T}: Add {W}.)","typeLine":"Basic Land — Plains","pt":""},"Island":{"oracle":"({T}: Add {U}.)","typeLine":"Basic Land — Island","pt":""},"Swamp":{"oracle":"({T}: Add {B}.)","typeLine":"Basic Land — Swamp","pt":""},"Esper Sentinel":{"oracle":"Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is this creature's power.","typeLine":"Artifact Creature — Human Soldier","pt":"1/1"},"Siren Stormtamer":{"oracle":"Flying\n{U}, Sacrifice this creature: Counter target spell or ability that targets you or a creature you control.","typeLine":"Creature — Siren Pirate Wizard","pt":"1/1"},"Mausoleum Wanderer":{"oracle":"Flying\nWhenever another Spirit you control enters, this creature gets +1/+1 until end of turn.\nSacrifice this creature: Counter target instant or sorcery spell unless its controller pays {X}, where X is this creature's power.","typeLine":"Creature — Spirit","pt":"1/1"},"Changeling Outcast":{"oracle":"Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.","typeLine":"Creature — Shapeshifter","pt":"1/1"},"Faerie Mastermind":{"oracle":"Flash\nFlying\nWhenever an opponent draws their second card each turn, you draw a card.\n{3}{U}: Each player draws a card.","typeLine":"Creature — Faerie Rogue","pt":"2/1"},"Ledger Shredder":{"oracle":"Flying\nWhenever a player casts their second spell each turn, this creature connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)","typeLine":"Creature — Bird Advisor","pt":"1/3"},"Dauthi Voidwalker":{"oracle":"Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.","typeLine":"Creature — Dauthi Rogue","pt":"3/2"},"Lotho, Corrupt Shirriff":{"oracle":"Whenever a player casts their second spell each turn, you lose 1 life and create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")","typeLine":"Legendary Creature — Halfling Rogue","pt":"2/1"},"Malcolm, Alluring Scoundrel":{"oracle":"Flash\nFlying\nWhenever Malcolm deals combat damage to a player, put a chorus counter on it. Draw a card, then discard a card. If there are four or more chorus counters on Malcolm, you may cast the discarded card without paying its mana cost.","typeLine":"Legendary Creature — Siren Pirate","pt":"2/1"},"Orzhov Enforcer":{"oracle":"Deathtouch\nAfterlife 1 (When this creature dies, create a 1/1 white and black Spirit creature token with flying.)","typeLine":"Creature — Human Rogue","pt":"1/2"},"Breena, the Demagogue":{"oracle":"Flying\nWhenever a player attacks one of your opponents, if that opponent has more life than another of your opponents, that attacking player draws a card and you put two +1/+1 counters on a creature you control.","typeLine":"Legendary Creature — Bird Warlock","pt":"1/3"},"Kaito Shizuki":{"oracle":"At the beginning of your end step, if Kaito entered this turn, he phases out.\n+1: Draw a card. Then discard a card unless you attacked this turn.\n−2: Create a 1/1 blue Ninja creature token with \"This token can't be blocked.\"\n−7: You get an emblem with \"Whenever a creature you control deals combat damage to a player, search your library for a blue or black creature card, put it onto the battlefield, then shuffle.\"","typeLine":"Legendary Planeswalker — Kaito","pt":"Loyalty 3"},"Psychic Frog":{"oracle":"Whenever this creature deals combat damage to a player or planeswalker, draw a card.\nDiscard a card: Put a +1/+1 counter on this creature.\nExile three cards from your graveyard: This creature gains flying until end of turn.","typeLine":"Creature — Frog","pt":"1/2"},"Mockingbird":{"oracle":"Flying\nYou may have this creature enter as a copy of any creature on the battlefield with mana value less than or equal to the amount of mana spent to cast this creature, except it's a Bird in addition to its other types and it has flying.","typeLine":"Creature — Bird Bard","pt":"1/1"},"Selfless Spirit":{"oracle":"Flying\nSacrifice this creature: Creatures you control gain indestructible until end of turn.","typeLine":"Creature — Spirit Cleric","pt":"2/1"},"Deep-Cavern Bat":{"oracle":"Flying, lifelink\nWhen this creature enters, look at target opponent's hand. You may exile a nonland card from it until this creature leaves the battlefield.","typeLine":"Creature — Bat","pt":"1/1"},"Sol Ring":{"oracle":"{T}: Add {C}{C}.","typeLine":"Artifact","pt":""},"Arcane Signet":{"oracle":"{T}: Add one mana of any color in your commander's color identity.","typeLine":"Artifact","pt":""},"Talisman of Progress":{"oracle":"{T}: Add {C}.\n{T}: Add {W} or {U}. This artifact deals 1 damage to you.","typeLine":"Artifact","pt":""},"Talisman of Dominance":{"oracle":"{T}: Add {C}.\n{T}: Add {U} or {B}. This artifact deals 1 damage to you.","typeLine":"Artifact","pt":""},"Talisman of Hierarchy":{"oracle":"{T}: Add {C}.\n{T}: Add {W} or {B}. This artifact deals 1 damage to you.","typeLine":"Artifact","pt":""},"Azorius Signet":{"oracle":"{1}, {T}: Add {W}{U}.","typeLine":"Artifact","pt":""},"Dimir Signet":{"oracle":"{1}, {T}: Add {U}{B}.","typeLine":"Artifact","pt":""},"Orzhov Signet":{"oracle":"{1}, {T}: Add {W}{B}.","typeLine":"Artifact","pt":""},"Smothering Tithe":{"oracle":"Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")","typeLine":"Enchantment","pt":""},"Commander's Sphere":{"oracle":"{T}: Add one mana of any color in your commander's color identity.\nSacrifice this artifact: Draw a card.","typeLine":"Artifact","pt":""},"Swords to Plowshares":{"oracle":"Exile target creature. Its controller gains life equal to its power.","typeLine":"Instant","pt":""},"Path to Exile":{"oracle":"Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.","typeLine":"Instant","pt":""},"Swan Song":{"oracle":"Counter target enchantment, instant, or sorcery spell. Its controller creates a 2/2 blue Bird creature token with flying.","typeLine":"Instant","pt":""},"An Offer You Can't Refuse":{"oracle":"Counter target noncreature spell. Its controller creates two Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")","typeLine":"Instant","pt":""},"Counterspell":{"oracle":"Counter target spell.","typeLine":"Instant","pt":""},"Arcane Denial":{"oracle":"Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.\nYou draw a card at the beginning of the next turn's upkeep.","typeLine":"Instant","pt":""},"Dovin's Veto":{"oracle":"This spell can't be countered.\nCounter target noncreature spell.","typeLine":"Instant","pt":""},"Void Rend":{"oracle":"This spell can't be countered.\nDestroy target nonland permanent.","typeLine":"Instant","pt":""},"Anguished Unmaking":{"oracle":"Exile target nonland permanent. You lose 3 life.","typeLine":"Instant","pt":""},"Generous Gift":{"oracle":"Destroy target permanent. Its controller creates a 3/3 green Elephant creature token.","typeLine":"Instant","pt":""},"Toxic Deluge":{"oracle":"As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.","typeLine":"Sorcery","pt":""},"Farewell":{"oracle":"Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards.","typeLine":"Sorcery","pt":""},"Malakir Rebirth // Malakir Mire":{"oracle":"Malakir Rebirth (Instant):\nChoose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"\n\n// Back: Malakir Mire (Land):\nThis land enters tapped.\n{T}: Add {B}.","typeLine":"Instant // Land","pt":""},"Malakir Rebirth":{"oracle":"Malakir Rebirth (Instant):\nChoose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"\n\n// Back: Malakir Mire (Land):\nThis land enters tapped.\n{T}: Add {B}.","typeLine":"Instant // Land","pt":""},"Sink into Stupor // Soporific Springs":{"oracle":"Sink into Stupor (Instant):\nReturn target spell or nonland permanent an opponent controls to its owner's hand.\n\n// Back: Soporific Springs (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.","typeLine":"Instant // Land","pt":""},"Sink into Stupor":{"oracle":"Sink into Stupor (Instant):\nReturn target spell or nonland permanent an opponent controls to its owner's hand.\n\n// Back: Soporific Springs (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.","typeLine":"Instant // Land","pt":""},"Loran of the Third Path":{"oracle":"Vigilance\nWhen Loran enters, destroy up to one target artifact or enchantment.\n{T}: You and target opponent each draw a card.","typeLine":"Legendary Creature — Human Artificer","pt":"2/1"},"Rhystic Study":{"oracle":"Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.","typeLine":"Enchantment","pt":""},"Mystic Remora":{"oracle":"Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhenever an opponent casts a noncreature spell, you may draw a card unless that player pays {4}.","typeLine":"Enchantment","pt":""},"Teferi's Ageless Insight":{"oracle":"If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.","typeLine":"Legendary Enchantment","pt":""},"Bone Miser":{"oracle":"Whenever you discard a creature card, create a 2/2 black Zombie creature token.\nWhenever you discard a land card, add {B}{B}.\nWhenever you discard a noncreature, nonland card, draw a card.","typeLine":"Creature — Zombie Wizard","pt":"4/4"},"Alhammarret's Archive":{"oracle":"If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.","typeLine":"Legendary Artifact","pt":""},"Queza, Augur of Agonies":{"oracle":"Whenever you draw a card, target opponent loses 1 life and you gain 1 life.","typeLine":"Legendary Creature — Octopus Advisor","pt":"3/4"},"Teferi, Master of Time":{"oracle":"You may activate loyalty abilities of Teferi on any player's turn any time you could cast an instant.\n+1: Draw a card, then discard a card.\n−3: Target creature you don't control phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)\n−10: Take two extra turns after this one.","typeLine":"Legendary Planeswalker — Teferi","pt":"Loyalty 3"},"Chasm Skulker":{"oracle":"Whenever you draw a card, put a +1/+1 counter on this creature.\nWhen this creature dies, create X 1/1 blue Squid creature tokens with islandwalk, where X is the number of +1/+1 counters on this creature. (They can't be blocked as long as defending player controls an Island.)","typeLine":"Creature — Squid Horror","pt":"1/1"},"Oskar, Rubbish Reclaimer":{"oracle":"This spell costs {1} less to cast for each different mana value among cards in your graveyard.\nWhenever you discard a nonland card, you may cast it from your graveyard.","typeLine":"Legendary Creature — Human Wizard","pt":"3/3"},"Reconnaissance Mission":{"oracle":"Whenever a creature you control deals combat damage to a player, you may draw a card.\nCycling {2} ({2}, Discard this card: Draw a card.)","typeLine":"Enchantment","pt":""},"Bident of Thassa":{"oracle":"Whenever a creature you control deals combat damage to a player, you may draw a card.\n{1}{U}, {T}: Creatures your opponents control attack this turn if able.","typeLine":"Legendary Enchantment Artifact","pt":""},"Library of Leng":{"oracle":"You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.","typeLine":"Artifact","pt":""},"Animate Dead":{"oracle":"Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0.","typeLine":"Enchantment — Aura","pt":""},"Reanimate":{"oracle":"Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.","typeLine":"Sorcery","pt":""},"Necromancy":{"oracle":"You may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step.\nWhen this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with Necromancy.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it.","typeLine":"Enchantment","pt":""},"Persist":{"oracle":"Return target nonlegendary creature card from your graveyard to the battlefield with a -1/-1 counter on it.","typeLine":"Sorcery","pt":""},"Sevinne's Reclamation":{"oracle":"Return target permanent card with mana value 3 or less from your graveyard to the battlefield. If this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy.\nFlashback {4}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)","typeLine":"Sorcery","pt":""},"Sun Titan":{"oracle":"Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.","typeLine":"Creature — Giant","pt":"6/6"},"Abdel Adrian, Gorion's Ward":{"oracle":"When Abdel Adrian enters, exile any number of other nonland permanents you control until Abdel Adrian leaves the battlefield. Create a 1/1 white Soldier creature token for each permanent exiled this way.\nChoose a Background (You can have a Background as a second commander.)","typeLine":"Legendary Creature — Human Warrior","pt":"4/4"},"Corpse Knight":{"oracle":"Whenever another creature you control enters, each opponent loses 1 life.","typeLine":"Creature — Zombie Knight","pt":"2/2"},"Archfiend of Ifnir":{"oracle":"Flying\nWhenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control.\nCycling {2} ({2}, Discard this card: Draw a card.)","typeLine":"Creature — Demon","pt":"5/4"},"Elesh Norn, Grand Cenobite":{"oracle":"Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.","typeLine":"Legendary Creature — Phyrexian Praetor","pt":"4/7"},"Sheoldred, the Apocalypse":{"oracle":"Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.","typeLine":"Legendary Creature — Phyrexian Praetor","pt":"4/5"},"Toxrill, the Corrosive":{"oracle":"At the beginning of each end step, put a slime counter on each creature you don't control.\nCreatures you don't control get -1/-1 for each slime counter on them.\nWhenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.\n{U}{B}, Sacrifice a Slug: Draw a card.","typeLine":"Legendary Creature — Slug Horror","pt":"7/7"},"Consecrated Sphinx":{"oracle":"Flying\nWhenever an opponent draws a card, you may draw two cards.","typeLine":"Creature — Sphinx","pt":"4/6"},"Demonic Tutor":{"oracle":"Search your library for a card, put that card into your hand, then shuffle.","typeLine":"Sorcery","pt":""},"Fierce Guardianship":{"oracle":"If you control a commander, you may cast this spell without paying its mana cost.\nCounter target noncreature spell.","typeLine":"Instant","pt":""},"The One Ring":{"oracle":"Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring.","typeLine":"Legendary Artifact","pt":""},"Gix, Yawgmoth Praetor":{"oracle":"Whenever a creature deals combat damage to one of your opponents, its controller may pay 1 life. If they do, they draw a card.\n{4}{B}{B}{B}, Discard X cards: Exile the top X cards of target opponent's library. You may play lands and cast spells from among cards exiled this way without paying their mana costs.","typeLine":"Legendary Creature — Phyrexian Praetor","pt":"3/3"},"Serra Ascendant":{"oracle":"Lifelink (Damage dealt by this creature also causes you to gain that much life.)\nAs long as you have 30 or more life, this creature gets +5/+5 and has flying.","typeLine":"Creature — Human Monk","pt":"1/1"},"Fellwar Stone":{"oracle":"{T}: Add one mana of any color that a land an opponent controls could produce.","typeLine":"Artifact","pt":""},"Waterlogged Teachings // Inundated Archive":{"oracle":"Waterlogged Teachings (Instant):\nSearch your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.\n\n// Back: Inundated Archive (Land):\nThis land enters tapped.\n{T}: Add {U} or {B}.","typeLine":"Instant // Land","pt":""},"Waterlogged Teachings":{"oracle":"Waterlogged Teachings (Instant):\nSearch your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.\n\n// Back: Inundated Archive (Land):\nThis land enters tapped.\n{T}: Add {U} or {B}.","typeLine":"Instant // Land","pt":""},"Flusterstorm":{"oracle":"Counter target instant or sorcery spell unless its controller pays {1}.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)","typeLine":"Instant","pt":""},"Fell the Profane // Fell Mire":{"oracle":"Fell the Profane (Instant):\nDestroy target creature or planeswalker.\n\n// Back: Fell Mire (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.","typeLine":"Instant // Land","pt":""},"Fell the Profane":{"oracle":"Fell the Profane (Instant):\nDestroy target creature or planeswalker.\n\n// Back: Fell Mire (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.","typeLine":"Instant // Land","pt":""},"Witch Enchanter // Witch-Blessed Meadow":{"oracle":"Witch Enchanter (Creature — Human Warlock):\nWhen this creature enters, destroy target artifact or enchantment an opponent controls.\n\n// Back: Witch-Blessed Meadow (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.","typeLine":"Creature — Human Warlock // Land","pt":"2/2"},"Witch Enchanter":{"oracle":"Witch Enchanter (Creature — Human Warlock):\nWhen this creature enters, destroy target artifact or enchantment an opponent controls.\n\n// Back: Witch-Blessed Meadow (Land):\nAs this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.","typeLine":"Creature — Human Warlock // Land","pt":"2/2"},"Scholar of the Lost Trove":{"oracle":"Flying\nWhen this creature enters, you may cast target instant, sorcery, or artifact card from your graveyard without paying its mana cost. If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead.","typeLine":"Creature — Sphinx","pt":"5/5"},"Syr Konrad, the Grim":{"oracle":"Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card. (They each put the top card of their library into their graveyard.)","typeLine":"Legendary Creature — Human Knight","pt":"5/4"},"Cyclonic Rift":{"oracle":"Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")","typeLine":"Instant","pt":""},"Vampiric Tutor":{"oracle":"Search your library for a card, then shuffle and put that card on top. You lose 2 life.","typeLine":"Instant","pt":""},"Entomb":{"oracle":"Search your library for a card, put that card into your graveyard, then shuffle.","typeLine":"Instant","pt":""},"Chrome Mox":{"oracle":"Imprint — When this artifact enters, you may exile a nonartifact, nonland card from your hand.\n{T}: Add one mana of any of the exiled card's colors.","typeLine":"Artifact","pt":""},"Frantic Search":{"oracle":"Draw two cards, then discard two cards. Untap up to three lands.","typeLine":"Instant","pt":""},"Windfall":{"oracle":"Each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way.","typeLine":"Sorcery","pt":""},"Teferi's Protection":{"oracle":"Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection.","typeLine":"Instant","pt":""},"Baleful Strix":{"oracle":"Flying, deathtouch\nWhen this creature enters, draw a card.","typeLine":"Artifact Creature — Bird","pt":"1/1"},"Containment Construct":{"oracle":"Whenever you discard a card, you may exile that card from your graveyard. If you do, you may play that card this turn.","typeLine":"Artifact Creature — Construct","pt":"2/1"},"Drannith Magistrate":{"oracle":"Your opponents can't cast spells from anywhere other than their hands.","typeLine":"Creature — Human Wizard","pt":"1/3"},"Sejiri Shelter // Sejiri Glacier":{"oracle":"Sejiri Shelter (Instant):\nTarget creature you control gains protection from the color of your choice until end of turn.\n\n// Back: Sejiri Glacier (Land):\nThis land enters tapped.\n{T}: Add {W}.","typeLine":"Instant // Land","pt":""},"Sejiri Shelter":{"oracle":"Sejiri Shelter (Instant):\nTarget creature you control gains protection from the color of your choice until end of turn.\n\n// Back: Sejiri Glacier (Land):\nThis land enters tapped.\n{T}: Add {W}.","typeLine":"Instant // Land","pt":""},"Atraxa, Praetors' Voice":{"oracle":"Flying, vigilance, deathtouch, lifelink\nAt the beginning of your end step, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)","typeLine":"Legendary Creature — Phyrexian Angel Horror","pt":"4/4"},"Yuriko, the Tiger's Shadow":{"oracle":"Commander ninjutsu {U}{B} ({U}{B}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand or the command zone tapped and attacking.)\nWhenever a Ninja you control deals combat damage to a player, reveal the top card of your library and put that card into your hand. Each opponent loses life equal to that card's mana value.","typeLine":"Legendary Creature — Human Ninja","pt":"1/3"},"Korvold, Fae-Cursed King":{"oracle":"Flying\nWhenever Korvold enters or attacks, sacrifice another permanent.\nWhenever you sacrifice a permanent, put a +1/+1 counter on Korvold and draw a card.","typeLine":"Legendary Creature — Dragon Noble","pt":"4/4"},"Isshin, Two Heavens as One":{"oracle":"If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.","typeLine":"Legendary Creature — Human Samurai","pt":"3/4"},"Aesi, Tyrant of Gyre Strait":{"oracle":"You may play an additional land on each of your turns.\nLandfall — Whenever a land you control enters, you may draw a card.","typeLine":"Legendary Creature — Serpent","pt":"5/5"},"Krenko, Mob Boss":{"oracle":"{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.","typeLine":"Legendary Creature — Goblin Warrior","pt":"3/3"},"Mountain":{"oracle":"({T}: Add {R}.)","typeLine":"Basic Land — Mountain","pt":""},"Forest":{"oracle":"({T}: Add {G}.)","typeLine":"Basic Land — Forest","pt":""},"Skirk Prospector":{"oracle":"Sacrifice a Goblin: Add {R}.","typeLine":"Creature — Goblin","pt":"1/1"},"Goblin Matron":{"oracle":"When this creature enters, you may search your library for a Goblin card, reveal that card, put it into your hand, then shuffle.","typeLine":"Creature — Goblin","pt":"1/1"},"Goblin Chieftain":{"oracle":"Haste (This creature can attack and {T} as soon as it comes under your control.)\nOther Goblin creatures you control get +1/+1 and have haste.","typeLine":"Creature — Goblin","pt":"2/2"},"Goblin Warchief":{"oracle":"Goblin spells you cast cost {1} less to cast.\nGoblins you control have haste.","typeLine":"Creature — Goblin Warrior","pt":"2/2"},"Goblin King":{"oracle":"Other Goblins get +1/+1 and have mountainwalk.","typeLine":"Creature — Goblin","pt":"2/2"},"Pashalik Mons":{"oracle":"Whenever Pashalik Mons or another Goblin you control dies, Pashalik Mons deals 1 damage to any target.\n{3}{R}, Sacrifice a Goblin: Create two 1/1 red Goblin creature tokens.","typeLine":"Legendary Creature — Goblin Warrior","pt":"2/2"},"Conspicuous Snoop":{"oracle":"Play with the top card of your library revealed.\nYou may cast Goblin spells from the top of your library.\nAs long as the top card of your library is a Goblin card, this creature has all activated abilities of that card.","typeLine":"Creature — Goblin Rogue","pt":"2/2"},"Muxus, Goblin Grandee":{"oracle":"When Muxus enters, reveal the top six cards of your library. Put all Goblin creature cards with mana value 5 or less from among them onto the battlefield and the rest on the bottom of your library in a random order.\nWhenever Muxus attacks, it gets +1/+1 until end of turn for each other Goblin you control.","typeLine":"Legendary Creature — Goblin Noble","pt":"4/4"},"Impact Tremors":{"oracle":"Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.","typeLine":"Enchantment","pt":""},"Shared Animosity":{"oracle":"Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it.","typeLine":"Enchantment","pt":""},"Chaos Warp":{"oracle":"The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield.","typeLine":"Instant","pt":""},"Brightstone Ritual":{"oracle":"Add {R} for each Goblin on the battlefield.","typeLine":"Instant","pt":""},"Lathril, Blade of the Elves":{"oracle":"Menace (This creature can't be blocked except by two or more creatures.)\nWhenever Lathril deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.\n{T}, Tap ten untapped Elves you control: Each opponent loses 10 life and you gain 10 life.","typeLine":"Legendary Creature — Elf Noble","pt":"2/3"},"Llanowar Elves":{"oracle":"{T}: Add {G}.","typeLine":"Creature — Elf Druid","pt":"1/1"},"Elvish Mystic":{"oracle":"{T}: Add {G}.","typeLine":"Creature — Elf Druid","pt":"1/1"},"Priest of Titania":{"oracle":"{T}: Add {G} for each Elf on the battlefield.","typeLine":"Creature — Elf Druid","pt":"1/1"},"Elvish Archdruid":{"oracle":"Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.","typeLine":"Creature — Elf Druid","pt":"2/2"},"Marwyn, the Nurturer":{"oracle":"Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.","typeLine":"Legendary Creature — Elf Druid","pt":"1/1"},"Beast Whisperer":{"oracle":"Whenever you cast a creature spell, draw a card.","typeLine":"Creature — Elf Druid","pt":"2/3"},"Imperious Perfect":{"oracle":"Other Elves you control get +1/+1.\n{G}, {T}: Create a 1/1 green Elf Warrior creature token.","typeLine":"Creature — Elf Warrior","pt":"2/2"},"Elvish Warmaster":{"oracle":"Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.","typeLine":"Creature — Elf Warrior","pt":"2/2"},"Shaman of the Pack":{"oracle":"When this creature enters, target opponent loses life equal to the number of Elves you control.","typeLine":"Creature — Elf Shaman","pt":"3/2"},"Tyvar, Jubilant Brawler":{"oracle":"You may activate abilities of creatures you control as though those creatures had haste.\n+1: Untap up to one target creature.\n−2: Mill three cards, then you may return a creature card with mana value 2 or less from your graveyard to the battlefield.","typeLine":"Legendary Planeswalker — Tyvar","pt":"Loyalty 3"},"Assassin's Trophy":{"oracle":"Destroy target permanent an opponent controls. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle.","typeLine":"Instant","pt":""},"Overgrown Tomb":{"oracle":"({T}: Add {B} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","typeLine":"Land — Swamp Forest","pt":""},"Monastery Swiftspear":{"oracle":"Haste\nProwess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)","typeLine":"Creature — Human Monk","pt":"1/2"},"Murktide Regent":{"oracle":"Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nFlying\nThis creature enters with a +1/+1 counter on it for each instant and sorcery card exiled with it.\nWhenever an instant or sorcery card leaves your graveyard, put a +1/+1 counter on this creature.","typeLine":"Creature — Dragon","pt":"3/3"},"Lightning Bolt":{"oracle":"Lightning Bolt deals 3 damage to any target.","typeLine":"Instant","pt":""},"Expressive Iteration":{"oracle":"Look at the top three cards of your library. Put one of them into your hand, put one of them on the bottom of your library, and exile one of them. You may play the exiled card this turn.","typeLine":"Sorcery","pt":""},"Opt":{"oracle":"Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.","typeLine":"Instant","pt":""},"Steam Vents":{"oracle":"({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","typeLine":"Land — Island Mountain","pt":""}};
   const PRICE_BY_NAME = {"Raffine, Scheming Seer":7.91,"Command Tower":0.37,"Raffine's Tower":16.09,"Hallowed Fountain":6.86,"Watery Grave":8.61,"Godless Shrine":7.26,"Flooded Strand":18.1,"Polluted Delta":21.53,"Marsh Flats":34.84,"Morphic Pool":10.87,"Sea of Clouds":12.51,"Vault of Champions":10.18,"Adarkar Wastes":0.54,"Underground River":0.48,"Caves of Koilos":0.34,"Deserted Beach":2.23,"Shipwreck Marsh":2.32,"Shattered Sanctum":3.19,"Glacial Fortress":0.24,"Drowned Catacomb":0.4,"Isolated Chapel":0.33,"Exotic Orchard":0.29,"Mana Confluence":35.51,"Silent Clearing":3.99,"Otawara, Soaring City":31.93,"Takenuma, Abandoned Mire":12.07,"Eiganjo, Seat of the Empire":6.68,"Bojuka Bog":2.31,"Cephalid Coliseum":0.31,"Reliquary Tower":2.9,"Plains":0,"Island":0,"Swamp":0,"Esper Sentinel":59.32,"Siren Stormtamer":0.38,"Mausoleum Wanderer":0.34,"Changeling Outcast":2.31,"Faerie Mastermind":13.39,"Ledger Shredder":8.94,"Dauthi Voidwalker":5.84,"Lotho, Corrupt Shirriff":8.31,"Malcolm, Alluring Scoundrel":2.79,"Orzhov Enforcer":0.24,"Breena, the Demagogue":0.82,"Kaito Shizuki":1.29,"Psychic Frog":4.5,"Mockingbird":5.37,"Selfless Spirit":0.56,"Deep-Cavern Bat":0.33,"Sol Ring":1.53,"Arcane Signet":0.53,"Talisman of Progress":0.34,"Talisman of Dominance":0.52,"Talisman of Hierarchy":0.39,"Azorius Signet":0.24,"Dimir Signet":0.39,"Orzhov Signet":0.4,"Smothering Tithe":58.68,"Commander's Sphere":0.31,"Swords to Plowshares":1.49,"Path to Exile":1.21,"Swan Song":11.59,"An Offer You Can't Refuse":3.2,"Counterspell":3.68,"Arcane Denial":2.43,"Dovin's Veto":4.06,"Void Rend":0.82,"Anguished Unmaking":0.72,"Generous Gift":1.49,"Toxic Deluge":4.93,"Farewell":5.44,"Malakir Rebirth // Malakir Mire":12.24,"Malakir Rebirth":12.24,"Sink into Stupor // Soporific Springs":8.81,"Sink into Stupor":8.81,"Loran of the Third Path":1.49,"Rhystic Study":69.2,"Mystic Remora":15.9,"Teferi's Ageless Insight":5.63,"Bone Miser":33.42,"Alhammarret's Archive":2.86,"Queza, Augur of Agonies":0.31,"Teferi, Master of Time":12.81,"Chasm Skulker":0.51,"Oskar, Rubbish Reclaimer":0.49,"Reconnaissance Mission":0.37,"Bident of Thassa":0.67,"Library of Leng":0,"Animate Dead":7.63,"Reanimate":11.18,"Necromancy":19.5,"Persist":1.54,"Sevinne's Reclamation":0.44,"Sun Titan":0.24,"Abdel Adrian, Gorion's Ward":0.31,"Corpse Knight":0.56,"Archfiend of Ifnir":0.38,"Elesh Norn, Grand Cenobite":20.11,"Sheoldred, the Apocalypse":107.12,"Toxrill, the Corrosive":15.26,"Consecrated Sphinx":32.47,"Demonic Tutor":68.78,"Fierce Guardianship":63.28,"The One Ring":113.76,"Gix, Yawgmoth Praetor":0.93,"Serra Ascendant":29.5,"Fellwar Stone":3.59,"Waterlogged Teachings // Inundated Archive":0.55,"Waterlogged Teachings":0.55,"Flusterstorm":6.99,"Fell the Profane // Fell Mire":4.69,"Fell the Profane":4.69,"Witch Enchanter // Witch-Blessed Meadow":4.51,"Witch Enchanter":4.51,"Scholar of the Lost Trove":0.41,"Syr Konrad, the Grim":1.69,"Cyclonic Rift":38.28,"Vampiric Tutor":52.58,"Entomb":18.53,"Chrome Mox":164.39,"Frantic Search":0.52,"Windfall":5.67,"Teferi's Protection":48.06,"Baleful Strix":6.6,"Containment Construct":0.32,"Drannith Magistrate":12.79,"Sejiri Shelter // Sejiri Glacier":1.99,"Sejiri Shelter":1.99,"Atraxa, Praetors' Voice":26.43,"Yuriko, the Tiger's Shadow":3.07,"Korvold, Fae-Cursed King":0.56,"Isshin, Two Heavens as One":4.84,"Aesi, Tyrant of Gyre Strait":14.26,"Krenko, Mob Boss":2.63,"Mountain":0,"Forest":0,"Skirk Prospector":0.38,"Goblin Matron":0.26,"Goblin Chieftain":5.19,"Goblin Warchief":1.1,"Goblin King":15.31,"Pashalik Mons":3.09,"Conspicuous Snoop":4.57,"Muxus, Goblin Grandee":9.36,"Impact Tremors":3.15,"Shared Animosity":0.96,"Chaos Warp":1.08,"Brightstone Ritual":3.18,"Lathril, Blade of the Elves":1.47,"Llanowar Elves":0.31,"Elvish Mystic":4.99,"Priest of Titania":0.8,"Elvish Archdruid":9.49,"Marwyn, the Nurturer":5.94,"Beast Whisperer":9.35,"Imperious Perfect":0.36,"Elvish Warmaster":3.46,"Shaman of the Pack":0.82,"Tyvar, Jubilant Brawler":2.45,"Assassin's Trophy":1.28,"Overgrown Tomb":5.95,"Monastery Swiftspear":0.32,"Murktide Regent":5.95,"Lightning Bolt":0.87,"Expressive Iteration":0.53,"Opt":0.31,"Steam Vents":8.19};
+
+  // Hydrate shared deduplicated precon card metadata from starters-data.js
+  if (typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) {
+    Object.values(window.TOPDECK_STARTER_DB).forEach(card => {
+      if (card && card.name) {
+        if (!ORACLE_BY_NAME[card.name] && card.oracle) {
+          ORACLE_BY_NAME[card.name] = { oracle: card.oracle, typeLine: card.typeLine || '', pt: card.pt || '' };
+        }
+        if (PRICE_BY_NAME[card.name] === undefined && typeof card.usd === 'number') {
+          PRICE_BY_NAME[card.name] = card.usd;
+        }
+      }
+    });
+  }
 
   const STARTER_KRENKO_MAINBOARD = [{"id":"krenko-mob-boss","name":"Krenko, Mob Boss","cost":"{2}{R}{R}","cmc":4,"type":"Creature","typeLine":"Legendary Creature — Goblin Warrior","oracle":"{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.","pt":"3/3","usd":2.63,"colors":["R"],"isBasic":false,"imgPath":"front/8/2/824b2d73-2151-4e5e-9f05-8f63e2bdcaa9.jpg?1783909065","tags":["Synergy"],"qty":1,"isCommander":true},{"id":"skirk-prospector","name":"Skirk Prospector","cost":"{R}","cmc":1,"type":"Creature","typeLine":"Creature — Goblin","oracle":"Sacrifice a Goblin: Add {R}.","pt":"1/1","usd":0.38,"colors":["R"],"isBasic":false,"produces":["R"],"imgPath":"front/7/b/7bc508b3-8b38-4cf0-89a7-a2cb247ed083.jpg?1783918455","tags":["Ramp","Enabler"],"qty":1},{"id":"goblin-matron","name":"Goblin Matron","cost":"{2}{R}","cmc":3,"type":"Creature","typeLine":"Creature — Goblin","oracle":"When this creature enters, you may search your library for a Goblin card, reveal that card, put it into your hand, then shuffle.","pt":"1/1","usd":0.26,"colors":["R"],"isBasic":false,"imgPath":"front/8/e/8ee0fdd4-1fb5-4160-b408-2c51ef4f85d0.jpg?1783903458","tags":["Synergy"],"qty":1},{"id":"goblin-chieftain","name":"Goblin Chieftain","cost":"{1}{R}{R}","cmc":3,"type":"Creature","typeLine":"Creature — Goblin","oracle":"Haste (This creature can attack and {T} as soon as it comes under your control.)\nOther Goblin creatures you control get +1/+1 and have haste.","pt":"2/2","usd":5.19,"colors":["R"],"isBasic":false,"imgPath":"front/8/9/89fcc35b-76fa-4408-8620-a1e11b2caf1f.jpg?1783930390","tags":["Synergy"],"qty":1},{"id":"goblin-warchief","name":"Goblin Warchief","cost":"{1}{R}{R}","cmc":3,"type":"Creature","typeLine":"Creature — Goblin Warrior","oracle":"Goblin spells you cast cost {1} less to cast.\nGoblins you control have haste.","pt":"2/2","usd":1.1,"colors":["R"],"isBasic":false,"imgPath":"front/5/b/5bac033c-dc4e-40a0-b103-4892e4b50249.jpg?1783934992","tags":["Synergy"],"qty":1},{"id":"goblin-king","name":"Goblin King","cost":"{1}{R}{R}","cmc":3,"type":"Creature","typeLine":"Creature — Goblin","oracle":"Other Goblins get +1/+1 and have mountainwalk.","pt":"2/2","usd":15.31,"colors":["R"],"isBasic":false,"imgPath":"front/4/b/4b266935-25ea-49c5-a1da-57c22a4362fd.jpg?1783943019","tags":["Synergy"],"qty":1},{"id":"pashalik-mons","name":"Pashalik Mons","cost":"{2}{R}","cmc":3,"type":"Creature","typeLine":"Legendary Creature — Goblin Warrior","oracle":"Whenever Pashalik Mons or another Goblin you control dies, Pashalik Mons deals 1 damage to any target.\n{3}{R}, Sacrifice a Goblin: Create two 1/1 red Goblin creature tokens.","pt":"2/2","usd":3.09,"colors":["R"],"isBasic":false,"imgPath":"front/c/a/ca20a650-65b0-4714-b7ce-0481af3db377.jpg?1783918458","tags":["Removal"],"qty":1},{"id":"conspicuous-snoop","name":"Conspicuous Snoop","cost":"{R}{R}","cmc":2,"type":"Creature","typeLine":"Creature — Goblin Rogue","oracle":"Play with the top card of your library revealed.\nYou may cast Goblin spells from the top of your library.\nAs long as the top card of your library is a Goblin card, this creature has all activated abilities of that card.","pt":"2/2","usd":4.57,"colors":["R"],"isBasic":false,"imgPath":"front/5/d/5d878dab-5ed2-4ef3-b2c7-472290892854.jpg?1783930693","tags":["Enabler"],"qty":1},{"id":"muxus-goblin-grandee","name":"Muxus, Goblin Grandee","cost":"{4}{R}{R}","cmc":6,"type":"Creature","typeLine":"Legendary Creature — Goblin Noble","oracle":"When Muxus enters, reveal the top six cards of your library. Put all Goblin creature cards with mana value 5 or less from among them onto the battlefield and the rest on the bottom of your library in a random order.\nWhenever Muxus attacks, it gets +1/+1 until end of turn for each other Goblin you control.","pt":"4/4","usd":9.36,"colors":["R"],"isBasic":false,"imgPath":"front/2/c/2c716d10-2130-43b7-a939-349d437e1091.jpg?1783930502","tags":["Finisher"],"qty":1},{"id":"impact-tremors","name":"Impact Tremors","cost":"{1}{R}","cmc":2,"type":"Enchantment","typeLine":"Enchantment","oracle":"Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.","pt":"","usd":3.15,"colors":["R"],"isBasic":false,"imgPath":"front/d/0/d0b7cecf-b51b-4d30-b7e9-cd7976271e07.jpg?1783908891","tags":["Removal"],"qty":1},{"id":"shared-animosity","name":"Shared Animosity","cost":"{2}{R}","cmc":3,"type":"Enchantment","typeLine":"Enchantment","oracle":"Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it.","pt":"","usd":0.96,"colors":["R"],"isBasic":false,"imgPath":"front/b/7/b70a4e73-fab1-4ad5-89e9-738f6aaf6a24.jpg?1793197514","tags":["Synergy"],"qty":1},{"id":"chaos-warp","name":"Chaos Warp","cost":"{2}{R}","cmc":3,"type":"Instant","typeLine":"Instant","oracle":"The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield.","pt":"","usd":1.08,"colors":["R"],"isBasic":false,"imgPath":"front/f/b/fb8d8106-b9bd-405c-886e-72fc301c65e1.jpg?1787743253","tags":["Synergy"],"qty":1},{"id":"brightstone-ritual","name":"Brightstone Ritual","cost":"{R}","cmc":1,"type":"Instant","typeLine":"Instant","oracle":"Add {R} for each Goblin on the battlefield.","pt":"","usd":3.18,"colors":["R"],"isBasic":false,"produces":["R"],"imgPath":"front/5/b/5b08b0a6-c94e-4407-8a24-c8202497b5f2.jpg?1783945058","tags":["Ramp"],"qty":1},{"id":"sol-ring","name":"Sol Ring","cost":"{1}","cmc":1,"type":"Artifact","typeLine":"Artifact","oracle":"{T}: Add {C}{C}.","pt":"","usd":1.53,"colors":[],"isBasic":false,"produces":["C"],"imgPath":"front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg?1793021181","tags":["Ramp"],"qty":1},{"id":"mountain","name":"Mountain","cost":"","cmc":0,"type":"Land","typeLine":"Basic Land — Mountain","oracle":"({T}: Add {R}.)","pt":"","usd":0,"colors":["R"],"isBasic":true,"produces":["R"],"imgPath":"front/8/5/85177bd7-6c50-48da-b692-ae5fe7bd357c.jpg?1791578439","tags":[],"qty":10}];
   const STARTER_LATHRIL_MAINBOARD = [{"id":"lathril-blade-of-the-elves","name":"Lathril, Blade of the Elves","cost":"{2}{B}{G}","cmc":4,"type":"Creature","typeLine":"Legendary Creature — Elf Noble","oracle":"Menace (This creature can't be blocked except by two or more creatures.)\nWhenever Lathril deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.\n{T}, Tap ten untapped Elves you control: Each opponent loses 10 life and you gain 10 life.","pt":"2/3","usd":1.47,"colors":["B","G"],"isBasic":false,"imgPath":"front/8/d/8d4e5480-a287-4a25-b855-a26dae555b1c.jpg?1783909053","tags":["Removal"],"qty":1,"isCommander":true},{"id":"llanowar-elves","name":"Llanowar Elves","cost":"{G}","cmc":1,"type":"Creature","typeLine":"Creature — Elf Druid","oracle":"{T}: Add {G}.","pt":"1/1","usd":0.31,"colors":["G"],"isBasic":false,"produces":["G"],"imgPath":"front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057","tags":["Ramp","Enabler"],"qty":1},{"id":"elvish-mystic","name":"Elvish Mystic","cost":"{G}","cmc":1,"type":"Creature","typeLine":"Creature — Elf Druid","oracle":"{T}: Add {G}.","pt":"1/1","usd":4.99,"colors":["G"],"isBasic":false,"produces":["G"],"imgPath":"front/0/8/08b9a296-3b76-4f8f-9d71-7c9af92bb3b4.jpg?1785647413","tags":["Ramp","Enabler"],"qty":1},{"id":"priest-of-titania","name":"Priest of Titania","cost":"{1}{G}","cmc":2,"type":"Creature","typeLine":"Creature — Elf Druid","oracle":"{T}: Add {G} for each Elf on the battlefield.","pt":"1/1","usd":0.8,"colors":["G"],"isBasic":false,"produces":["G"],"imgPath":"front/e/b/eb11921b-1b28-483f-a707-4de21a6daa31.jpg?1783911212","tags":["Ramp","Enabler"],"qty":1},{"id":"elvish-archdruid","name":"Elvish Archdruid","cost":"{1}{G}{G}","cmc":3,"type":"Creature","typeLine":"Creature — Elf Druid","oracle":"Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.","pt":"2/2","usd":9.49,"colors":["G"],"isBasic":false,"produces":["G"],"imgPath":"front/0/0/006ff5a3-355b-4a7d-b402-bb3c8d32a585.jpg?1785497593","tags":["Ramp"],"qty":1},{"id":"marwyn-the-nurturer","name":"Marwyn, the Nurturer","cost":"{2}{G}","cmc":3,"type":"Creature","typeLine":"Legendary Creature — Elf Druid","oracle":"Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.","pt":"1/1","usd":5.94,"colors":["G"],"isBasic":false,"produces":["G"],"imgPath":"front/4/c/4c92e444-2a33-4e67-a8be-8cf5d564e589.jpg?1783908631","tags":["Synergy"],"qty":1},{"id":"beast-whisperer","name":"Beast Whisperer","cost":"{2}{G}{G}","cmc":4,"type":"Creature","typeLine":"Creature — Elf Druid","oracle":"Whenever you cast a creature spell, draw a card.","pt":"2/3","usd":9.35,"colors":["G"],"isBasic":false,"imgPath":"front/d/a/daf4bcd2-3ae4-4803-9ea1-3bcc3de5ca59.jpg?1783912531","tags":["Draw"],"qty":1},{"id":"imperious-perfect","name":"Imperious Perfect","cost":"{2}{G}","cmc":3,"type":"Creature","typeLine":"Creature — Elf Warrior","oracle":"Other Elves you control get +1/+1.\n{G}, {T}: Create a 1/1 green Elf Warrior creature token.","pt":"2/2","usd":0.36,"colors":["G"],"isBasic":false,"imgPath":"front/8/3/83b4a09f-ea53-42b4-a41a-4299192a6fd3.jpg?1783908890","tags":["Synergy"],"qty":1},{"id":"elvish-warmaster","name":"Elvish Warmaster","cost":"{1}{G}","cmc":2,"type":"Creature","typeLine":"Creature — Elf Warrior","oracle":"Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.","pt":"2/2","usd":3.46,"colors":["G"],"isBasic":false,"imgPath":"front/5/8/58da074a-a776-4e3f-be04-9e7f18320ae1.jpg?1783928215","tags":["Enabler"],"qty":1},{"id":"shaman-of-the-pack","name":"Shaman of the Pack","cost":"{1}{B}{G}","cmc":3,"type":"Creature","typeLine":"Creature — Elf Shaman","oracle":"When this creature enters, target opponent loses life equal to the number of Elves you control.","pt":"3/2","usd":0.82,"colors":["B","G"],"isBasic":false,"imgPath":"front/d/a/da9705e2-40e5-4ec9-8aef-2eab28d5a66f.jpg?1783928301","tags":["Synergy"],"qty":1},{"id":"tyvar-jubilant-brawler","name":"Tyvar, Jubilant Brawler","cost":"{1}{B}{G}","cmc":3,"type":"Planeswalker","typeLine":"Legendary Planeswalker — Tyvar","oracle":"You may activate abilities of creatures you control as though those creatures had haste.\n+1: Untap up to one target creature.\n−2: Mill three cards, then you may return a creature card with mana value 2 or less from your graveyard to the battlefield.","pt":"Loyalty 3","usd":2.45,"colors":["B","G"],"isBasic":false,"imgPath":"front/6/6/66605fe1-9a20-4c95-b53e-1249cedb978b.jpg?1783917995","tags":["Synergy"],"qty":1},{"id":"assassin-s-trophy","name":"Assassin's Trophy","cost":"{B}{G}","cmc":2,"type":"Instant","typeLine":"Instant","oracle":"Destroy target permanent an opponent controls. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle.","pt":"","usd":1.28,"colors":["B","G"],"isBasic":false,"imgPath":"front/a/a/aaf258fc-3ba4-4b83-bdbf-10a07e0b6c03.jpg?1783903757","tags":["Removal"],"qty":1},{"id":"sol-ring","name":"Sol Ring","cost":"{1}","cmc":1,"type":"Artifact","typeLine":"Artifact","oracle":"{T}: Add {C}{C}.","pt":"","usd":1.53,"colors":[],"isBasic":false,"produces":["C"],"imgPath":"front/f/c/fc817e07-c1f3-469f-9cf7-0945dea7400f.jpg?1793021181","tags":["Ramp"],"qty":1},{"id":"arcane-signet","name":"Arcane Signet","cost":"{2}","cmc":2,"type":"Artifact","typeLine":"Artifact","oracle":"{T}: Add one mana of any color in your commander's color identity.","pt":"","usd":0.53,"colors":[],"isBasic":false,"produces":["B","G","R","U","W"],"imgPath":"front/7/9/795df2ee-fbfc-4961-852c-e3ec50cc52da.jpg?1793021117","tags":["Synergy"],"qty":1},{"id":"command-tower","name":"Command Tower","cost":"","cmc":0,"type":"Land","typeLine":"Land","oracle":"{T}: Add one mana of any color in your commander's color identity.","pt":"","usd":0.37,"colors":[],"isBasic":false,"produces":["B","G","R","U","W"],"imgPath":"front/a/7/a73297d2-580c-4174-a427-265f6916d09f.jpg?1793021256","tags":[],"qty":1},{"id":"overgrown-tomb","name":"Overgrown Tomb","cost":"","cmc":0,"type":"Land","typeLine":"Land — Swamp Forest","oracle":"({T}: Add {B} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.","pt":"","usd":5.95,"colors":["B","G"],"isBasic":false,"produces":["B","G"],"imgPath":"front/a/d/ad7e18e2-c033-4b6c-86e8-d0e5cc824cfd.jpg?1793894789","tags":[],"qty":1},{"id":"forest","name":"Forest","cost":"","cmc":0,"type":"Land","typeLine":"Basic Land — Forest","oracle":"({T}: Add {G}.)","pt":"","usd":0,"colors":["G"],"isBasic":true,"produces":["G"],"imgPath":"front/2/e/2e781bfd-f8cb-4d20-b977-4359f3a21311.jpg?1791578317","tags":[],"qty":5},{"id":"swamp","name":"Swamp","cost":"","cmc":0,"type":"Land","typeLine":"Basic Land — Swamp","oracle":"({T}: Add {B}.)","pt":"","usd":0,"colors":["B"],"isBasic":true,"produces":["B"],"imgPath":"front/b/2/b233b117-9369-45c1-80c5-cc857386b6be.jpg?1791578437","tags":[],"qty":3}];
@@ -301,16 +351,61 @@
   const OWNED_STORAGE_KEY = 'topdeck_owned_v1';
   const LEGACY_OWNED_KEY = 'aetherbench_owned_v1';
 
+  function expandPreconSpec(spec) {
+    const db = (typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {};
+    const mainboard = (spec.cards || []).map(entry => {
+      const base = db[entry.name] ? clone(db[entry.name]) : {
+        id: slug(entry.name),
+        name: entry.name,
+        cost: '',
+        cmc: 0,
+        type: 'Spell',
+        typeLine: 'Card',
+        oracle: '',
+        pt: '',
+        usd: 0,
+        colors: [],
+        tags: ['Synergy']
+      };
+      base.qty = entry.qty || 1;
+      if (entry.isCommander) base.isCommander = true;
+      else delete base.isCommander;
+      return base;
+    });
+    return {
+      id: spec.id,
+      name: spec.name,
+      setLabel: spec.setLabel || '100-Card Precon',
+      archetype: spec.archetype,
+      format: spec.format || 'commander',
+      targetSize: spec.targetSize || 100,
+      colors: spec.colors || [],
+      isSample: true,
+      isPrecon: true,
+      ownedNames: [],
+      mainboard,
+      considering: []
+    };
+  }
+
   function makeStarterDecks() {
+    const preconSpecs = (typeof window !== 'undefined' && Array.isArray(window.TOPDECK_PRECONS))
+      ? window.TOPDECK_PRECONS
+      : [];
+    const precons = preconSpecs.map(expandPreconSpec);
+
     return [
+      ...precons,
       {
         id: 'sample-raffine',
         name: 'Raffine, Scheming Seer',
-        archetype: 'Esper Tempo · Cut Mode (104→100)',
+        setLabel: 'Cut Mode (104→100)',
+        archetype: 'Esper Tempo · Cut Mode Showcase',
         format: 'commander',
         targetSize: 100,
         colors: ['W', 'U', 'B'],
         isSample: true,
+        isPrecon: false,
         ownedNames: [],
         mainboard: clone(SAMPLE_RAFFINE_MAINBOARD),
         considering: clone(SAMPLE_RAFFINE_CONSIDERING)
@@ -318,11 +413,13 @@
       {
         id: 'starter-krenko',
         name: 'Krenko, Mob Boss',
+        setLabel: 'Quick Starter',
         archetype: 'Mono-Red Goblins Starter',
         format: 'commander',
         targetSize: 100,
         colors: ['R'],
         isSample: true,
+        isPrecon: false,
         ownedNames: [],
         mainboard: clone(STARTER_KRENKO_MAINBOARD),
         considering: []
@@ -330,11 +427,13 @@
       {
         id: 'starter-lathril',
         name: 'Lathril, Blade of the Elves',
+        setLabel: 'Quick Starter',
         archetype: 'Golgari Elves Starter',
         format: 'commander',
         targetSize: 100,
         colors: ['B', 'G'],
         isSample: true,
+        isPrecon: false,
         ownedNames: [],
         mainboard: clone(STARTER_LATHRIL_MAINBOARD),
         considering: []
@@ -342,11 +441,13 @@
       {
         id: 'starter-izzet',
         name: 'Izzet Tempo',
+        setLabel: '60-Card',
         archetype: '60-Card Spellslinger Starter',
         format: 'standard60',
         targetSize: 60,
         colors: ['U', 'R'],
         isSample: true,
+        isPrecon: false,
         ownedNames: [],
         mainboard: clone(STARTER_IZZET_MAINBOARD),
         considering: []
@@ -355,12 +456,13 @@
   }
 
   function makeSampleDeck() {
-    return makeStarterDecks()[0];
+    return makeStarterDecks().find(d => d.id === 'sample-raffine') || makeStarterDecks()[0];
   }
 
   // ==================== PERSISTED MULTI-DECK STATE (WITH LEGACY MIGRATION) ====================
   function loadSavedState() {
     const starters = makeStarterDecks();
+    const starterIds = new Set(starters.map(s => s.id));
     try {
       let raw = localStorage.getItem(STORAGE_KEY);
       let migratedFromLegacy = false;
@@ -386,11 +488,20 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed.decks) && parsed.decks.length) {
-          for (const st of starters) {
-            if (!parsed.decks.some(d => d.id === st.id)) {
-              parsed.decks.push(st);
+          // Keep user saved decks intact, and merge fresh starter/precon definitions cleanly in canonical order (Limit Break first!)
+          const userDecks = parsed.decks.filter(d => !d.isSample && !starterIds.has(d.id));
+          const existingStartersById = new Map(parsed.decks.filter(d => d.isSample || starterIds.has(d.id)).map(d => [d.id, d]));
+          const mergedStarters = starters.map(st => {
+            const prev = existingStartersById.get(st.id);
+            if (prev && st.id === 'sample-raffine') {
+              return { ...st, mainboard: prev.mainboard || st.mainboard, considering: prev.considering || st.considering, ownedNames: prev.ownedNames || [] };
             }
-          }
+            if (prev && Array.isArray(prev.ownedNames)) {
+              return { ...st, ownedNames: prev.ownedNames };
+            }
+            return st;
+          });
+          parsed.decks = [...userDecks, ...mergedStarters];
           parsed.decks.forEach(d => {
             if (!Array.isArray(d.ownedNames)) d.ownedNames = [];
             if (legacyOwnedMap && Array.isArray(legacyOwnedMap[d.id])) {
@@ -453,7 +564,9 @@
     startCmdrLoading: false,
     startCmdrLoadingPage: false,
     startCmdrColors: new Set(),
+    startCmdrPlaystyle: 'popular',
     startCmdrSort: 'edhrec',
+    starterFilter: 'all', // 'all' | 'precons' | 'starters'
     startCmdrTimer: null,
     startCmdrReqId: 0,
     startNameTouched: false,
@@ -997,6 +1110,12 @@
     document.querySelectorAll('#start-cmdr-colors .color-pip-btn').forEach(btn => {
       btn.classList.toggle('active', state.startCmdrColors.has(btn.dataset.cmdrColor));
     });
+    document.querySelectorAll('#start-playstyle-chips .playstyle-chip').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.playstyle === state.startCmdrPlaystyle);
+    });
+    const psMeta = PLAYSTYLE_PRESETS[state.startCmdrPlaystyle] || PLAYSTYLE_PRESETS.popular;
+    const tipEl = document.getElementById('start-playstyle-tip');
+    if (tipEl) tipEl.textContent = psMeta.tip;
     document.getElementById('start-cmdr-sort').value = state.startCmdrSort;
 
     if (isCmdr && state.startCmdr) {
@@ -1058,7 +1177,10 @@
     const count = d.mainboard.reduce((s, c) => s + (c.qty || 1), 0);
     const lead = d.mainboard.find(c => c.isCommander) || d.mainboard[0];
     const artUrl = lead ? getCardImgUrl(lead, 'art') : '';
-    const fmtLabel = d.format === 'commander' ? 'Commander' : '60-Card';
+    const fmtLabel = isStarter
+      ? (d.isPrecon ? '100-Card Precon' : (d.setLabel || (d.format === 'commander' ? 'Quick Starter' : '60-Card')))
+      : (d.format === 'commander' ? 'Commander' : '60-Card');
+    const pillCls = isStarter && d.isPrecon ? 'deck-tile-pill precon' : 'deck-tile-pill';
     const pips = (d.colors || []).map(c => renderManaPip(c)).join('');
     const subLeft = isStarter ? (d.archetype || fmtLabel) : formatRelativeTime(d.updatedAt);
 
@@ -1067,7 +1189,7 @@
         <div class="deck-tile-art">
           ${artUrl ? `<img src="${artUrl}" alt="${esc(d.name)}" loading="lazy" />` : ''}
           <div class="deck-tile-badges">
-            <span class="deck-tile-pill">${fmtLabel}</span>
+            <span class="${pillCls}">${esc(fmtLabel)}</span>
             <span class="deck-tile-pill">${count} / ${d.targetSize}</span>
           </div>
         </div>
@@ -1089,21 +1211,34 @@
 
   function renderDecksShelf() {
     const savedDecks = state.decks.filter(d => !d.isSample);
-    const starterDecks = state.decks.filter(d => d.isSample);
+    const allStarters = state.decks.filter(d => d.isSample);
+    const filteredStarters = allStarters.filter(d => {
+      if (state.starterFilter === 'precons') return Boolean(d.isPrecon);
+      if (state.starterFilter === 'starters') return !d.isPrecon;
+      return true;
+    });
 
     document.getElementById('my-decks-count').textContent = String(savedDecks.length);
+    const stCountEl = document.getElementById('starter-decks-count');
+    if (stCountEl) stCountEl.textContent = String(filteredStarters.length);
+    document.querySelectorAll('#starter-filter-pills [data-starter-filter]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.starterFilter === state.starterFilter);
+    });
+
     const myGrid = document.getElementById('my-decks-grid');
     if (!savedDecks.length) {
-      myGrid.innerHTML = '<div class="surface empty-msg" style="grid-column:1/-1;padding:18px;">No saved decks yet — pick a Commander above and click <strong>Start Building →</strong>, or click <strong>Save Copy</strong> on any Starter Deck below.</div>';
+      myGrid.innerHTML = '<div class="surface empty-msg" style="grid-column:1/-1;padding:18px;">No saved decks yet — pick a Commander above and click <strong>Start Building →</strong>, or click <strong>Save Copy</strong> on any Precon or Starter Deck below.</div>';
     } else {
       myGrid.innerHTML = savedDecks.map(d => deckTileHTML(d, false)).join('');
     }
 
-    document.getElementById('starter-decks-grid').innerHTML = starterDecks.map(d => deckTileHTML(d, true)).join('');
+    document.getElementById('starter-decks-grid').innerHTML = filteredStarters.map(d => deckTileHTML(d, true)).join('');
   }
 
   function buildCommanderScryfallQuery() {
     const parts = ['is:commander', 'f:commander'];
+    const ps = PLAYSTYLE_PRESETS[state.startCmdrPlaystyle];
+    if (ps && ps.query) parts.push(ps.query);
     if (state.startCmdrColors.has('C')) {
       parts.push('id=c');
     } else if (state.startCmdrColors.size > 0) {
@@ -1442,8 +1577,9 @@
   }
 
   function cutCard(cardId) {
-    const deck = getActiveDeck();
+    let deck = getActiveDeck();
     if (!deck) return;
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
     const idx = deck.mainboard.findIndex(c => c.id === cardId);
     if (idx === -1) return;
     const card = deck.mainboard[idx];
@@ -1479,8 +1615,9 @@
   }
 
   function restoreCard(cardId) {
-    const deck = getActiveDeck();
+    let deck = getActiveDeck();
     if (!deck) return;
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
     const idx = deck.considering.findIndex(c => c.id === cardId);
     if (idx === -1) return;
     const card = deck.considering[idx];
@@ -2119,6 +2256,163 @@
       : '<span style="font-size:12.5px;color:var(--text-3);">Click any card in your hand above to play it onto the table.</span>';
   }
 
+  // ==================== SMART COMMANDER SYNERGY & DECK-NEEDS ENGINE ====================
+  const TRIBAL_TYPES = [
+    'Dinosaur', 'Merfolk', 'Vampire', 'Goblin', 'Elf', 'Dragon', 'Zombie',
+    'Angel', 'Ninja', 'Wizard', 'Sliver', 'Cat', 'Soldier', 'Knight', 'Pirate', 'Spirit'
+  ];
+
+  function detectCommanderThemes(rawCmdr) {
+    const cmdr = hydrateOracle(rawCmdr);
+    if (!cmdr) {
+      return {
+        labels: ['Format Staples'],
+        query: 'cmc<=4',
+        summary: 'Top format staples for your deck'
+      };
+    }
+
+    const oracle = (cmdr.oracle || '').toLowerCase();
+    const typeLine = (cmdr.typeLine || '').toLowerCase();
+    const labels = [];
+    const clauses = [];
+
+    // 1. Equipment / Voltron (e.g. Cloud, Ex-SOLDIER!)
+    if (oracle.includes('equipment') || oracle.includes('equipped') || oracle.includes('attach')) {
+      labels.push('Equipment');
+      clauses.push('t:equipment', 'o:equipment', 'o:equipped');
+    }
+
+    // 2. +1/+1 Counters / Proliferate (e.g. Tidus, Atraxa!)
+    if (oracle.includes('+1/+1 counter') || oracle.includes('proliferate') || oracle.includes('move a counter')) {
+      labels.push('+1/+1 Counters');
+      clauses.push('o:"+1/+1 counter"', 'o:proliferate');
+    }
+
+    // 3. Tribal / Kindred (e.g. Pantlaza, Hakbal, Clavileño, Krenko, Lathril, Yuriko!)
+    for (const tribe of TRIBAL_TYPES) {
+      const tLow = tribe.toLowerCase();
+      if (oracle.includes(tLow) || (typeLine.includes(tLow) && (oracle.includes('another') || oracle.includes('each') || oracle.includes('discover') || oracle.includes('explore')))) {
+        if (!labels.includes(tribe + 's')) {
+          labels.push(tribe + 's');
+          clauses.push(`t:${tLow}`, `o:${tLow}`);
+          break;
+        }
+      }
+    }
+
+    // 4. Explore / Landfall / Ramp (e.g. Hakbal, Aesi!)
+    if (oracle.includes('explore')) {
+      labels.push('Explore');
+      clauses.push('o:explore');
+    }
+    if (oracle.includes('landfall') || oracle.includes('additional land')) {
+      labels.push('Landfall');
+      clauses.push('o:landfall', 'o:"additional land"');
+    }
+
+    // 5. Sacrifice / Aristocrats / Treasures (e.g. Korvold!)
+    if (oracle.includes('sacrifice')) {
+      labels.push('Sacrifice');
+      clauses.push('o:"whenever a creature dies"', 'o:"sacrifice a"', 'o:"treasure token"');
+    }
+
+    // 6. Discard / Connive / Graveyard / Reanimator (e.g. Raffine!)
+    if (oracle.includes('connive') || oracle.includes('discard') || oracle.includes('graveyard') || oracle.includes('mill')) {
+      labels.push('Graveyard & Discard');
+      clauses.push('o:"whenever you discard"', 'o:connive', 'o:"from your graveyard"');
+    }
+
+    // 7. Attack Triggers / Combat (e.g. Isshin, Cloud, Raffine!)
+    if (oracle.includes('whenever you attack') || oracle.includes('whenever a creature') && oracle.includes('attack')) {
+      labels.push('Attack Triggers');
+      clauses.push('o:"whenever" o:"attacks"');
+    }
+
+    // 8. Tokens / Go-Wide
+    if (oracle.includes('creature token') && !labels.includes('Equipment')) {
+      labels.push('Tokens');
+      clauses.push('o:"creature token"');
+    }
+
+    // 9. Spellslinger
+    if (oracle.includes('instant or sorcery') || oracle.includes('noncreature spell') || oracle.includes('prowess')) {
+      labels.push('Spellslinger');
+      clauses.push('o:"instant or sorcery"', 'o:"noncreature spell"');
+    }
+
+    // 10. Artifacts / Enchantments / Auras / Lifegain
+    if (oracle.includes('artifact') && !labels.includes('Equipment')) {
+      labels.push('Artifacts');
+      clauses.push('o:"artifact you control"', 't:artifact cmc<=4');
+    }
+    if (oracle.includes('enchantment') || oracle.includes('aura')) {
+      labels.push('Enchantments');
+      clauses.push('t:enchantment cmc<=4', 't:aura');
+    }
+    if (oracle.includes('gain life') || oracle.includes('lifelink')) {
+      labels.push('Lifegain');
+      clauses.push('o:"whenever you gain life"');
+    }
+
+    if (!clauses.length) {
+      return {
+        labels: ['Commander Staples'],
+        query: 'cmc<=4',
+        summary: `Popular synergy staples for ${cmdr.name}`
+      };
+    }
+
+    const dedupClauses = Array.from(new Set(clauses)).slice(0, 4);
+    const dedupLabels = labels.slice(0, 3);
+    return {
+      labels: dedupLabels,
+      query: `(${dedupClauses.join(' or ')})`,
+      summary: `Synergy picks for ${cmdr.name}`
+    };
+  }
+
+  function renderQuickAddSuggestBanner(deck) {
+    const banner = document.getElementById('qa-suggest-banner');
+    if (!banner || !deck) return;
+    const stats = computeStats(deck);
+    const cmdr = stats.cmdr;
+    const themes = detectCommanderThemes(cmdr);
+
+    // Compute live deck checklist gaps
+    const landTarget = deck.format === 'commander' ? 36 : 24;
+    const needs = [];
+    if (stats.lands < landTarget) needs.push({ role: 'Lands', cur: stats.lands, target: landTarget });
+    if (deck.format === 'commander') {
+      if (stats.roleCounts.Ramp < 10) needs.push({ role: 'Ramp', cur: stats.roleCounts.Ramp, target: 10 });
+      if (stats.roleCounts.Draw < 10) needs.push({ role: 'Draw', cur: stats.roleCounts.Draw, target: 10 });
+      if (stats.roleCounts.Removal < 10) needs.push({ role: 'Removal', cur: stats.roleCounts.Removal, target: 10 });
+    } else {
+      if (stats.roleCounts.Core < 24) needs.push({ role: 'Creatures', cur: stats.roleCounts.Core, target: 24 });
+      if (stats.roleCounts.Spells < 12) needs.push({ role: 'Instants', cur: stats.roleCounts.Spells, target: 12 });
+    }
+
+    const showBanner = Boolean(cmdr || needs.length);
+    banner.hidden = !showBanner;
+    if (!showBanner) return;
+
+    const titleText = cmdr ? `✨ Suggested for ${cmdr.name.split(',')[0]}` : '✨ Deck Suggestions';
+    const themeText = themes.labels.join(' · ');
+
+    banner.innerHTML = `
+      <div class="qa-suggest-top">
+        <span class="qa-suggest-title">${esc(titleText)}</span>
+        <span class="qa-suggest-themes">Themes: ${esc(themeText)}</span>
+      </div>
+      ${needs.length ? `
+        <div class="qa-needs-row">
+          <span class="qa-needs-label">Deck Needs:</span>
+          ${needs.map(n => `<button type="button" class="qa-need-pill" data-need-role="${n.role}">+ Needs ${n.role} (${n.cur}/${n.target})</button>`).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
   // ==================== FULL SCRYFALL + ADD CARD MODAL (/) ====================
   function openQuickAdd(prefillQuery = '', activeChipName = 'All') {
     const deck = getActiveDeck();
@@ -2140,6 +2434,7 @@
     document.getElementById('qa-sort').value = state.qaSort;
     state.qaActiveChip = activeChipName;
     updateQuickAddChipsUI();
+    renderQuickAddSuggestBanner(deck);
 
     const input = document.getElementById('qa-input');
     input.value = prefillQuery;
@@ -2864,6 +3159,7 @@
   function buildLocalCardIndex() {
     const map = new Map();
     const sources = [
+      ...Object.values((typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {}),
       ...SAMPLE_RAFFINE_MAINBOARD,
       ...SAMPLE_RAFFINE_CONSIDERING,
       ...EXTRA_CATALOG,
@@ -3378,7 +3674,10 @@
     renderDeck(deck, stats);
     renderStats(deck, stats);
     if (state.activeView === 'hand') renderHand(deck);
-    if (!document.getElementById('quick-add-modal').hidden) renderQuickAdd();
+    if (!document.getElementById('quick-add-modal').hidden) {
+      renderQuickAddSuggestBanner(deck);
+      renderQuickAdd();
+    }
   }
 
   // ==================== EVENTS ====================
@@ -3447,9 +3746,10 @@
       }
       const addMain = e.target.closest('[data-sheet-add-main]');
       if (addMain) {
-        const deck = getActiveDeck();
+        let deck = getActiveDeck();
         const card = state.qaResults[Number(addMain.dataset.sheetAddMain)];
         if (deck && card) {
+          if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
           pushUndo();
           if (addCardToDeck(deck, card, 1, false)) {
             persistState(); renderAll(); showToast(`Added ${card.name} to deck.`);
@@ -3537,6 +3837,19 @@
       }
       fetchCommandersLive();
     });
+    document.getElementById('start-playstyle-chips').addEventListener('click', e => {
+      const btn = e.target.closest('[data-playstyle]');
+      if (!btn) return;
+      state.startCmdrPlaystyle = btn.dataset.playstyle;
+      fetchCommandersLive();
+    });
+    document.getElementById('starter-filter-pills').addEventListener('click', e => {
+      const btn = e.target.closest('[data-starter-filter]');
+      if (!btn) return;
+      state.starterFilter = btn.dataset.starterFilter;
+      renderDecksShelf();
+    });
+    document.getElementById('btn-open-limit-break').addEventListener('click', () => selectDeck('precon-limit-break'));
     document.getElementById('start-cmdr-sort').addEventListener('change', e => {
       state.startCmdrSort = e.target.value;
       fetchCommandersLive();
@@ -3840,7 +4153,22 @@
       const chipName = btn.dataset.roleQ;
       state.qaActiveChip = chipName;
       updateQuickAddChipsUI();
-      const q = ROLE_SCRYFALL_QUERIES[chipName] ?? '';
+      const deck = getActiveDeck();
+      let q = ROLE_SCRYFALL_QUERIES[chipName] ?? '';
+      if (chipName === 'Suggested' && deck) {
+        const cmdr = deck.mainboard.find(c => c.isCommander);
+        q = detectCommanderThemes(cmdr).query;
+      }
+      document.getElementById('qa-input').value = q;
+      runCardSearch(q);
+    });
+    document.getElementById('qa-suggest-banner').addEventListener('click', e => {
+      const needBtn = e.target.closest('[data-need-role]');
+      if (!needBtn) return;
+      const role = needBtn.dataset.needRole;
+      state.qaActiveChip = role;
+      updateQuickAddChipsUI();
+      const q = ROLE_SCRYFALL_QUERIES[role] || role;
       document.getElementById('qa-input').value = q;
       runCardSearch(q);
     });
@@ -3849,12 +4177,13 @@
         loadMoreQuickAdd();
         return;
       }
-      const deck = getActiveDeck();
+      let deck = getActiveDeck();
       if (!deck) return;
       const mBtn = e.target.closest('[data-qa-main]');
       if (mBtn) {
         const card = state.qaResults[Number(mBtn.dataset.qaMain)];
         if (card) {
+          if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
           pushUndo();
           if (addCardToDeck(deck, card, 1, false)) {
             persistState();

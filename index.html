@@ -133,6 +133,21 @@
             </div>
           </div>
 
+          <!-- Playstyle Suggestion Chips for Picking a Commander -->
+          <div class="playstyle-bar">
+            <div class="playstyle-chips" id="start-playstyle-chips" role="group" aria-label="Commander playstyle suggestions">
+              <button type="button" class="playstyle-chip active" data-playstyle="popular">✨ Popular</button>
+              <button type="button" class="playstyle-chip" data-playstyle="equipment">⚔️ Equipment</button>
+              <button type="button" class="playstyle-chip" data-playstyle="big">🦕 Big Creatures</button>
+              <button type="button" class="playstyle-chip" data-playstyle="counters">✨ +1/+1 Counters</button>
+              <button type="button" class="playstyle-chip" data-playstyle="graveyard">💀 Graveyard</button>
+              <button type="button" class="playstyle-chip" data-playstyle="tokens">👑 Tokens</button>
+              <button type="button" class="playstyle-chip" data-playstyle="spellslinger">🧙 Spellslinger</button>
+              <button type="button" class="playstyle-chip" data-playstyle="tribal">🐉 Tribal</button>
+            </div>
+            <p class="playstyle-tip" id="start-playstyle-tip">Most popular legal Commanders across all playstyles — pick a theme above to narrow your options.</p>
+          </div>
+
           <!-- 6-Card Commander Shelf Flanked by Left/Right Pagination Arrows -->
           <div class="cmdr-shelf-wrap">
             <button type="button" class="shelf-arrow shelf-prev" id="btn-cmdr-prev" aria-label="Previous Commanders" title="Previous page (←)" disabled>‹</button>
@@ -175,13 +190,15 @@
           </button>
         </div>
 
-        <!-- Secondary Shortcuts: Paste List, Load .txt & Open Sample Deck -->
+        <!-- Secondary Shortcuts: Paste List, Load .txt & Featured Precons -->
         <div class="start-secondary-row">
           <button type="button" class="link-btn" id="toggle-paste-box">Paste a Decklist</button>
           <span class="dot">·</span>
           <button type="button" class="link-btn" id="btn-start-load-txt">Load .txt File</button>
           <span class="dot">·</span>
-          <button type="button" class="link-btn link-gold" id="btn-open-sample">Open Sample Deck (Raffine, 104 cards)</button>
+          <button type="button" class="link-btn link-gold" id="btn-open-limit-break">Open Limit Break Precon (Cloud, 100)</button>
+          <span class="dot">·</span>
+          <button type="button" class="link-btn" id="btn-open-sample">Raffine Cut-Mode Sample (104)</button>
         </div>
 
         <!-- Collapsible Inline Paste Decklist Box -->
@@ -208,8 +225,12 @@
 
           <div class="shelf-block">
             <div class="shelf-block-head">
-              <h2>Starter Decks to Try or Save a Copy</h2>
-              <span class="shelf-hint">Open to explore, or save a personal copy to customize</span>
+              <h2>Starter Decks &amp; Real 100-Card Precons <span class="group-count" id="starter-decks-count">9</span></h2>
+              <div class="starter-filter-pills" id="starter-filter-pills" role="group" aria-label="Filter starter decks">
+                <button type="button" class="mini-chip active" data-starter-filter="all">All</button>
+                <button type="button" class="mini-chip" data-starter-filter="precons">100-Card Precons</button>
+                <button type="button" class="mini-chip" data-starter-filter="starters">Quick Starters</button>
+              </div>
             </div>
             <div class="decks-card-grid" id="starter-decks-grid"></div>
           </div>
@@ -387,6 +408,7 @@
       </div>
       <div class="qa-subbar">
         <div class="qa-quick-chips" id="qa-quick-chips">
+          <button type="button" class="mini-chip chip-suggested" data-role-q="Suggested">✨ Suggested</button>
           <button type="button" class="mini-chip active" data-role-q="All">All</button>
           <button type="button" class="mini-chip" data-role-q="Ramp">Ramp</button>
           <button type="button" class="mini-chip" data-role-q="Draw">Draw</button>
@@ -400,6 +422,8 @@
           <button type="button" class="mini-chip" data-role-q="Sorceries">Sorceries</button>
         </div>
       </div>
+      <!-- Smart Synergy & Deck-Needs Suggestion Banner inside + Add Card -->
+      <div class="qa-suggest-banner" id="qa-suggest-banner" hidden></div>
       <div class="qa-meta-bar">
         <span class="qa-total-label" id="qa-total-label">Loading legal cards from Scryfall...</span>
         <div class="qa-meta-right">
@@ -530,6 +554,7 @@
   <!-- Minimal Toast Region (max 2) -->
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
+  <script src="starters-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

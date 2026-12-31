@@ -57,18 +57,18 @@ Topdeck opens directly onto a clean, full-page **Start Your Deck** screen (when 
 Topdeck
 ├── Default Landing: Start Your Deck (Full-Page)
 │   ├── Format Toggle: [Commander (100)*] [60-Card]
-│   ├── All Commanders Carousel: Live Scryfall `is:commander` (~3,762) · `‹` / `›` Paging · WUBRGC & Sort
+│   ├── All Commanders Carousel: Live Scryfall `is:commander` (~3,762) · Playstyle Chips · `‹` / `›` Paging · WUBRGC & Sort
 │   ├── Selected Commander Pill + Auto-Populated Deck Name + Primary [Start Building ->] CTA
 │   ├── Secondary Links: [Paste a Decklist] · [Load .txt File] · [Open Sample Deck (Raffine, 104 cards)]
-│   └── My Decks & Starter Decks Shelf (Saved Decks + `Load .txt File` + 4 Starter Archetypes)
+│   └── My Decks & Starter Decks Shelf (Saved Decks + `Load .txt File` + Filterable Real 100-Card Precons & Starters)
 └── Active Deck Workspace
     ├── Minimal Top Header
     │   ├── Deck Switcher + `+ New Deck` (Commander Art Thumbnail · Active Deck · Format & Color Pips)
     │   ├── 3 Primary View Tabs:  [1 Deck]  [2 Stats & Mana]  [3 Sample Hand]
     │   └── Right Controls:  [1 / 100 or 104 / 100]  [Cut Mode]  [Sketch Notes (OFF)]
-    ├── View 1: Deck          — Quick Search/Add (`/`) · Filter Pills · Guided Build Checklist (< target) ·
-    │                           Toolbar (`Save Copy`, `Save .txt`, `Load .txt`, `Saved ✓`, `Buy / Local`) ·
-    │                           Visual Card Grid / List · Considering Tray · Calm Card Preview (`Find Locally / Buy`)
+    ├── View 1: Deck          — Quick Search/Add (`/` with `✨ Suggested` Synergy + Deck Gaps) · Filter Pills ·
+    │                           Guided Build Checklist (< target) · Toolbar (`Save Copy`, `Save .txt`, `Load .txt`,
+    │                           `Saved ✓`, `Buy / Local`) · Visual Card Grid / List · Considering Tray · Card Preview
     ├── View 2: Stats & Mana  — Mana Curve Bar Chart · WUBRG Pip vs Source Bars ·
     │                           3 Plain-English Live Hypergeometric Probability Cards
     ├── View 3: Sample Hand   — Large 7-Card Real-Image Spread · New Hand / Mulligan / Draw Card ·
@@ -215,6 +215,8 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
 |                         Format:  [ Commander (100)* ]   [ 60-Card ]                               |
 |                                                                                                   |
 |   CHOOSE YOUR COMMANDER                                      Page 1 · Showing 1-6 of 3,762        |
+|   Playstyle: [✨ Popular*] [⚔️ Equipment] [🦕 Big Creatures] [+1/+1 Counters] [💀 Graveyard] ...  |
+|   Tip: "Equipment / Voltron: Suit up your Commander with swords & buffs — try Limit Break!"       |
 |   [ Search Scryfall (is:commander)...          ]  [W][U][B][R][G][C]  [Sort: Popular (EDHREC) v]  |
 |                                                                                                   |
 |   +---+ +----------+ +----------+ +----------+ +----------+ +----------+ +----------+ +---+       |
@@ -251,24 +253,30 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
    - Clicking any checklist chip opens `+ Add Card` pre-filled with a working Scryfall search query for that role, automatically scoped to the Commander's color identity.
 4. **1-Click "Add Starter Lands":**
    - Available on empty or low-land decks to populate balanced basic lands in the Commander's color identity (plus *Command Tower* for multicolor Commander, with embedded real `cards.scryfall.io` art for all 5 basics, *Command Tower*, *Sol Ring*, and *Arcane Signet*).
-5. **Live Scryfall Search in `+ Add Card (/)`:**
+5. **Smart Suggestions When Picking (Commanders & Cards):**
+   - **Commander Playstyle Suggestions (Start Your Deck):** A clean horizontal-scrollable row of Playstyle chips (`✨ Popular`, `⚔️ Equipment`, `🦕 Big Creatures`, `✨ +1/+1 Counters`, `💀 Graveyard`, `👑 Tokens`, `🧙 Spellslinger`, `🐉 Tribal`) queries live Scryfall (`is:commander f:commander ... order=edhrec`) for theme-matched Commanders—combining cleanly with WUBRGC color filters and search—alongside a concise 1-line playstyle tip.
+   - **Dynamic `✨ Suggested` Synergy & Deck-Gap Tab (`+ Add Card /`):** Placed first in the `+ Add Card` filter bar, this engine inspects ANY active Commander's oracle text, type line, and color identity (`detectCommanderThemes`: Equipment/Voltron, Auras, +1/+1 Counters, Tokens, Graveyard/Reanimator, Artifacts, Enchantments, Spellslinger, Landfall, Lifegain, Sacrifice/Aristocrats, Blink/ETB, Discard/Connive, and Tribal subtypes like Dinosaurs, Merfolk, Vampires, Goblins, Elves, Dragons, Zombies, Angels, Wizards) and runs a live color-scoped Scryfall synergy query (`order=edhrec`). It also surfaces 1-tap **"Deck Needs:"** pills from the Build Checklist (e.g. `+ Needs Ramp (4/10)`) directly inside the Suggestions banner, with desktop Hover Popovers and mobile Tap-to-Preview sheets (`← Prev / Next →`) working seamlessly on every suggested card.
+6. **Live Scryfall Search in `+ Add Card (/)`:**
    - Queries `https://api.scryfall.com/cards/search` (debounced ~250ms) with a toggleable Commander color-identity scope, displaying real card images and 1-click `+ Add`.
    - Enforces format copy rules automatically (singleton in Commander, up to 4× per non-basic in 60-Card, unlimited basics) and falls back cleanly to the embedded local catalog if offline or rate-limited.
    - **Graceful Partial-Deck States:** `Stats & Mana` safely renders `0%` / `—` states (never `NaN`) on empty/partial lists, and `Sample Hand` displays a friendly prompt when the library has fewer than 7 cards.
 
 ---
 
-## 7. My Decks & Starter Decks Shelf + Buy & Local Game Stores
+## 7. My Decks, Real Precons & Starter Shelf + Buy & Local Game Stores
 
-### A. My Decks & Starter Decks Shelf (Multiple Saved + Starter Decks)
-Located cleanly below the Start Your Deck hero (keeping the hero + Commander carousel above the fold at `1440×900`) and mirrored inside the header **Deck Switcher**:
+### A. My Decks, Real 100-Card Precons & Starter Decks Shelf
+Located cleanly below the Start Your Deck hero (keeping the hero + Commander carousel above the fold at `1440×900`) and mirrored inside the header **Deck Switcher**, with a compact filter bar (`All | Precons | Starters`) and clear format badges (`100-Card Precon`, `Quick Starter`, `60-Card`):
 
 - **My Saved Decks (`localStorage`-persisted):** Visual deck cards with Commander/deck art crop, deck name, format badge, card count (`X / 100` or `X / 60`), color pips, and last-saved indicator—with 1-click **Open**, **Duplicate**, and **Delete** (with confirm/undo). Inside the Deck toolbar, a subtle **`Saved ✓`** status pill and **`Save Copy`** action make multi-deck iteration effortless.
-- **4 Built-In Starter Decks to Try or Fork:**
-  1. **Raffine, Scheming Seer** — 104-card Esper Commander (Cut Mode showcase).
-  2. **Krenko, Mob Boss** — Mono-Red Goblins Commander Starter (~24 iconic Goblins, Mountains & staples ready to expand or goldfish).
-  3. **Lathril, Blade of the Elves** — Golgari Elves Commander Starter (~24 iconic Elves, ramp & lands).
-  4. **Izzet Tempo** — 60-Card Modern/Casual Starter (~24 iconic burn, cantrips, tempo creatures & UR lands).
+- **Featured Real 100-Card Commander Precons & Quick Starters** (backed by a deduplicated card database with verified real Scryfall CDN art, official oracle text, live USD prices, strict color-identity legality, and zero nonbasic duplicates):
+  1. **Limit Break** (*Cloud, Ex-SOLDIER* — Final Fantasy 100-Card Naya `{R}{G}{W}` Equipment / Voltron Precon, featured first).
+  2. **Counter Blitz** (*Tidus, Yuna's Guardian* — Final Fantasy 100-Card Bant `{G}{W}{U}` +1/+1 Counters Precon).
+  3. **Veloci-Ramp-Tor** (*Pantlaza, Sun-Favored* — Lost Caverns of Ixalan 100-Card Naya `{R}{G}{W}` Dinosaurs / Discover Precon).
+  4. **Explorers of the Deep** (*Hakbal of the Surging Soul* — Lost Caverns of Ixalan 100-Card Simic `{G}{U}` Merfolk / Explore Precon).
+  5. **Blood Rites** (*Clavileño, First of the Blessed* — Lost Caverns of Ixalan 100-Card Orzhov `{W}{B}` Vampires Precon).
+  6. **Raffine, Scheming Seer** — 104-card Esper Connive Cut-Mode showcase.
+  7. **Quick Starters:** **Krenko, Mob Boss** (Mono-Red Goblins), **Lathril, Blade of the Elves** (Golgari Elves), and **Izzet Tempo** (60-Card Spellslinger).
 - Editing any starter deck automatically saves a personal copy under **My Saved Decks**, leaving the original starter clean.
 - **Universal MTG `.txt` Save & Load (Moxfield / Archidekt / MTGO / Arena Compatible):**
   - **`Save .txt` Download:** Available in the Deck toolbar; exports `<deck-name>.txt` using universal MTG plain-text sections (`// Commander`, `// Deck`, and `// Considering`, omitting `// Commander` on 60-Card decks and `// Considering` when empty) so lists import cleanly across major MTG platforms.
@@ -319,7 +327,7 @@ Opened via the **`Buy / Local`** button in the Deck toolbar (or **`Find Locally 
 ### Responsive Behavior
 - **Desktop (`≥1280px`):** 4–5 card visual grid alongside the calm right-side Card Preview; 3 probability cards in a single row; spacious 7-card Sample Hand spread.
 - **Tablet (`768px – 1279px`):** 3-card grid with Card Preview collapsing into a slide-over drawer; Stats charts stack cleanly into two rows.
-- **Mobile (`<768px`):** 2-column card image grid, compact top header with 3 full-width tabs, tap-to-preview modal sheet, and horizontally scrollable or 2-up Sample Hand cards.
+- **Mobile (`<768px`):** 2-column card image grid, compact top header with 3 full-width tabs, tap-to-preview-before-picking bottom sheet (`← Prev` / `Next →` browsing, oracle text, Color Identity, USD price, and `Choose as Commander` / `Start Building →` / `+ Add to Deck` actions), and horizontally scrollable or 2-up Sample Hand cards.
 
 ### Keyboard Shortcuts
 

@@ -575,7 +575,74 @@ body.notes-on .sketch-note {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
+}
+
+/* Commander Playstyle Suggestion Chips */
+.playstyle-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.playstyle-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.playstyle-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.playstyle-chip {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.playstyle-chip:hover {
+  border-color: rgba(229, 192, 123, 0.5);
+  color: var(--text);
+}
+
+.playstyle-chip.active {
+  background: var(--gold-soft);
+  border-color: rgba(229, 192, 123, 0.65);
+  color: var(--gold);
+}
+
+.playstyle-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.35;
+}
+
+.starter-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.deck-tile-pill.precon {
+  background: rgba(229, 192, 123, 0.22);
+  border-color: rgba(229, 192, 123, 0.65);
+  color: #fae3b0;
 }
 
 .start-section-label {
@@ -1570,6 +1637,83 @@ body.notes-on .sketch-note {
   background: var(--aether-soft);
   border-color: rgba(126, 196, 248, 0.55);
   color: #d7efff;
+}
+
+.mini-chip.chip-suggested {
+  border-color: rgba(229, 192, 123, 0.45);
+  color: var(--gold);
+}
+
+.mini-chip.chip-suggested.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: #fae3b0;
+}
+
+.qa-suggest-banner {
+  padding: 9px 14px;
+  background: linear-gradient(90deg, rgba(229, 192, 123, 0.12), rgba(15, 21, 33, 0.92));
+  border-bottom: 1px solid rgba(229, 192, 123, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.qa-suggest-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qa-suggest-title {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.qa-suggest-themes {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.qa-needs-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.qa-needs-row::-webkit-scrollbar {
+  display: none;
+}
+
+.qa-needs-label {
+  font-size: 11px;
+  color: var(--text-3);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qa-need-pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(126, 196, 248, 0.38);
+  background: var(--aether-soft);
+  color: #d6efff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qa-need-pill:hover {
+  background: rgba(126, 196, 248, 0.24);
+  border-color: var(--aether);
 }
 
 .qa-meta-bar {
@@ -3662,6 +3806,17 @@ body.cut-mode .row-cut-btn {
   .start-cmdr-search {
     width: 100%;
     height: 42px;
+  }
+
+  .playstyle-chip {
+    min-height: 34px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+  }
+
+  .qa-need-pill {
+    min-height: 30px;
+    padding: 4px 10px;
   }
 
   /* Replace cramped side arrows with clean 2-col Commander grid + full-width bottom pager */
