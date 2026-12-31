@@ -346,6 +346,115 @@
     return JSON.parse(JSON.stringify(v));
   }
 
+  const BASIC_LAND_NAMES = new Set([
+    'plains', 'island', 'swamp', 'mountain', 'forest', 'wastes',
+    'snow-covered plains', 'snow-covered island', 'snow-covered swamp',
+    'snow-covered mountain', 'snow-covered forest', 'snow-covered wastes'
+  ]);
+
+  function normCardName(name) {
+    return String(name || '').trim().toLowerCase();
+  }
+
+  function canonicalCardId(name) {
+    return slug(String(name || 'card').trim()) || 'card';
+  }
+
+  function isBasicCard(card) {
+    if (!card) return false;
+    if (card.isBasic) return true;
+    const tl = String(card.typeLine || '').toLowerCase();
+    if (tl.includes('basic land')) return true;
+    return BASIC_LAND_NAMES.has(normCardName(card.name));
+  }
+
+  function normalizeCard(raw, format = 'commander', isMainboard = true) {
+    const c = clone(raw);
+    c.name = String(c.name || '').trim();
+    c.id = canonicalCardId(c.name);
+    c.isBasic = isBasicCard(c);
+    const maxCopies = c.isBasic ? 99 : (format === 'commander' ? 1 : 4);
+    const rawQty = Math.max(1, Math.floor(Number(c.qty) || 1));
+    c.qty = isMainboard ? Math.min(maxCopies, rawQty) : Math.min(99, rawQty);
+    if (!Array.isArray(c.tags)) c.tags = [];
+    if (!isMainboard) delete c.isCommander;
+    return c;
+  }
+
+  function normalizeDeckCards(deck) {
+    if (!deck) return deck;
+    const fmt = deck.format || 'commander';
+    const dedupeList = (list, isMainboard) => {
+      const byName = new Map();
+      const out = [];
+      for (const raw of (Array.isArray(list) ? list : [])) {
+        if (!raw || !raw.name || !String(raw.name).trim()) continue;
+        const c = normalizeCard(raw, fmt, isMainboard);
+        const key = normCardName(c.name);
+        const prev = byName.get(key);
+        if (prev) {
+          if (isMainboard && c.isCommander) prev.isCommander = true;
+          const maxCopies = prev.isBasic ? 99 : (fmt === 'commander' ? 1 : 4);
+          prev.qty = isMainboard
+            ? (prev.isCommander ? 1 : Math.min(maxCopies, (prev.qty || 1) + (c.qty || 1)))
+            : Math.min(99, (prev.qty || 1) + (c.qty || 1));
+          if (c.wasCut) prev.wasCut = true;
+        } else {
+          byName.set(key, c);
+          out.push(c);
+        }
+      }
+      return out;
+    };
+
+    deck.mainboard = dedupeList(deck.mainboard, true);
+    deck.considering = dedupeList(deck.considering, false);
+
+    // Guarantee unique IDs across distinct card names even if two different names share a slug
+    const idToName = new Map();
+    const ensureUniqueId = (c) => {
+      const key = normCardName(c.name);
+      const base = canonicalCardId(c.name);
+      let candidate = base;
+      let n = 2;
+      while (idToName.has(candidate) && idToName.get(candidate) !== key) {
+        candidate = `${base}-${n++}`;
+      }
+      idToName.set(candidate, key);
+      c.id = candidate;
+    };
+    deck.mainboard.forEach(ensureUniqueId);
+    deck.considering.forEach(ensureUniqueId);
+    return deck;
+  }
+
+  function addCardToConsidering(deck, card, qtyToAdd = 1, wasCut = false) {
+    if (!deck || !card || !card.name) return false;
+    const norm = normalizeCard(card, deck.format || 'commander', false);
+    const key = normCardName(norm.name);
+    const addCount = Math.max(1, Math.floor(Number(qtyToAdd) || 1));
+    const trayIdx = deck.considering.findIndex(c => normCardName(c.name) === key);
+    if (trayIdx !== -1) {
+      const existing = deck.considering[trayIdx];
+      existing.id = canonicalCardId(existing.name);
+      existing.isBasic = isBasicCard(existing);
+      const maxTray = existing.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
+      existing.qty = Math.min(maxTray, (existing.qty || 1) + addCount);
+      if (wasCut) {
+        existing.wasCut = true;
+        deck.considering.splice(trayIdx, 1);
+        deck.considering.unshift(existing);
+      }
+      return true;
+    }
+    const entry = { ...norm, qty: addCount };
+    delete entry.isCommander;
+    if (wasCut) entry.wasCut = true;
+    else delete entry.wasCut;
+    deck.considering.unshift(entry);
+    return true;
+  }
+
   const ZIP_STORAGE_KEY = 'topdeck_zip_v1';
   const LEGACY_ZIP_KEY = 'aetherbench_zip_v1';
   const OWNED_STORAGE_KEY = 'topdeck_owned_v1';
@@ -368,11 +477,12 @@
         tags: ['Synergy']
       };
       base.qty = entry.qty || 1;
+      if (entry.imgPath) base.imgPath = entry.imgPath;
       if (entry.isCommander) base.isCommander = true;
       else delete base.isCommander;
       return base;
     });
-    return {
+    return normalizeDeckCards({
       id: spec.id,
       name: spec.name,
       setLabel: spec.setLabel || '100-Card Precon',
@@ -385,7 +495,7 @@
       ownedNames: [],
       mainboard,
       considering: []
-    };
+    });
   }
 
   function makeStarterDecks() {
@@ -396,7 +506,7 @@
 
     return [
       ...precons,
-      {
+      normalizeDeckCards({
         id: 'sample-raffine',
         name: 'Raffine, Scheming Seer',
         setLabel: 'Cut Mode (104→100)',
@@ -409,8 +519,8 @@
         ownedNames: [],
         mainboard: clone(SAMPLE_RAFFINE_MAINBOARD),
         considering: clone(SAMPLE_RAFFINE_CONSIDERING)
-      },
-      {
+      }),
+      normalizeDeckCards({
         id: 'starter-krenko',
         name: 'Krenko, Mob Boss',
         setLabel: 'Quick Starter',
@@ -423,8 +533,8 @@
         ownedNames: [],
         mainboard: clone(STARTER_KRENKO_MAINBOARD),
         considering: []
-      },
-      {
+      }),
+      normalizeDeckCards({
         id: 'starter-lathril',
         name: 'Lathril, Blade of the Elves',
         setLabel: 'Quick Starter',
@@ -437,8 +547,8 @@
         ownedNames: [],
         mainboard: clone(STARTER_LATHRIL_MAINBOARD),
         considering: []
-      },
-      {
+      }),
+      normalizeDeckCards({
         id: 'starter-izzet',
         name: 'Izzet Tempo',
         setLabel: '60-Card',
@@ -451,7 +561,7 @@
         ownedNames: [],
         mainboard: clone(STARTER_IZZET_MAINBOARD),
         considering: []
-      }
+      })
     ];
   }
 
@@ -503,6 +613,7 @@
           });
           parsed.decks = [...userDecks, ...mergedStarters];
           parsed.decks.forEach(d => {
+            normalizeDeckCards(d);
             if (!Array.isArray(d.ownedNames)) d.ownedNames = [];
             if (legacyOwnedMap && Array.isArray(legacyOwnedMap[d.id])) {
               d.ownedNames = Array.from(new Set([...d.ownedNames, ...legacyOwnedMap[d.id]]));
@@ -799,7 +910,8 @@
     const name = hasTwoFaces && sc.layout === 'modal_dfc' ? face.name : sc.name;
 
     return {
-      id: sc.id || slug(name),
+      id: canonicalCardId(name),
+      scryfallId: sc.id || undefined,
       name,
       cost,
       cmc: Number(sc.cmc || 0),
@@ -874,6 +986,12 @@
 
   function renderManaCost(cost) {
     if (!cost) return '';
+    if (cost.includes('//')) {
+      return `<span class="mana-row">${cost.split('//').map(part => {
+        const toks = part.match(/\{[^}]+\}/g) || [];
+        return toks.map(renderManaPip).join('');
+      }).join('<span style="color:var(--text-3);font-size:11px;margin:0 2px;">//</span>')}</span>`;
+    }
     const tokens = cost.match(/\{[^}]+\}/g) || [];
     return `<span class="mana-row">${tokens.map(renderManaPip).join('')}</span>`;
   }
@@ -1405,7 +1523,7 @@
     const deckName = rawName || (cmdr ? cmdr.name : 'New 60-Card Deck');
     const id = `deck-${Date.now().toString(36)}`;
 
-    const newDeck = {
+    const newDeck = normalizeDeckCards({
       id,
       name: deckName,
       format: isCmdr ? 'commander' : 'standard60',
@@ -1416,7 +1534,7 @@
       updatedAt: Date.now(),
       mainboard: cmdr ? [{ ...cmdr, isCommander: true, qty: 1 }] : [],
       considering: []
-    };
+    });
 
     const pasteText = document.getElementById('start-paste-text').value.trim();
     if (pasteText) {
@@ -1474,31 +1592,50 @@
     showToast('Undid last change.');
   }
 
-  function addCardToDeck(deck, card, qtyToAdd = 1, silent = false) {
-    const existing = deck.mainboard.find(c => c.name.toLowerCase() === card.name.toLowerCase());
-    const maxCopies = card.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
+  function addCardToDeck(deck, card, qtyToAdd = 1, silent = false, options = {}) {
+    if (!deck || !card || !card.name) return false;
+    const norm = normalizeCard(card, deck.format || 'commander', true);
+    const key = normCardName(norm.name);
+    const existing = deck.mainboard.find(c => normCardName(c.name) === key);
+    const maxCopies = norm.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
+    const requested = Math.max(1, Math.floor(Number(qtyToAdd) || 1));
+
+    const decrementConsideringIfRequested = (addedQty) => {
+      if (options.removeFromConsidering === false) return;
+      const cIdx = deck.considering.findIndex(c => normCardName(c.name) === key);
+      if (cIdx !== -1) {
+        const rem = (deck.considering[cIdx].qty || 1) - addedQty;
+        if (rem > 0) deck.considering[cIdx].qty = rem;
+        else deck.considering.splice(cIdx, 1);
+      }
+    };
 
     if (existing) {
+      existing.id = canonicalCardId(existing.name);
+      existing.isBasic = isBasicCard(existing);
       if (existing.isCommander) {
-        if (!silent) showToast(`${card.name} is already your Commander.`);
+        if (!silent) showToast(`${norm.name} is already your Commander.`);
         return false;
       }
-      if ((existing.qty || 1) >= maxCopies) {
-        if (!silent) showToast(deck.format === 'commander' ? `${card.name} is already in your singleton deck.` : `Already at 4× ${card.name}.`);
+      const curQty = existing.qty || 1;
+      if (curQty >= maxCopies) {
+        if (!silent) showToast(deck.format === 'commander' ? `${norm.name} is already in your singleton deck.` : `Already at 4× ${norm.name}.`);
         return false;
       }
-      existing.qty = Math.min(maxCopies, (existing.qty || 1) + qtyToAdd);
+      const nextQty = Math.min(maxCopies, curQty + requested);
+      const addedQty = nextQty - curQty;
+      existing.qty = nextQty;
+      decrementConsideringIfRequested(addedQty);
       state.selectedCardId = existing.id;
       return true;
     }
 
-    const cIdx = deck.considering.findIndex(c => c.name.toLowerCase() === card.name.toLowerCase());
-    if (cIdx !== -1) deck.considering.splice(cIdx, 1);
-
-    const added = { ...clone(card), qty: Math.min(maxCopies, qtyToAdd) };
+    const addedQty = Math.min(maxCopies, requested);
+    const added = { ...norm, qty: addedQty };
     delete added.wasCut;
     delete added.isCommander;
     deck.mainboard.push(added);
+    decrementConsideringIfRequested(addedQty);
     state.selectedCardId = added.id;
     return true;
   }
@@ -1555,14 +1692,15 @@
   }
 
   function adjustCardQty(cardId, delta) {
-    const deck = getActiveDeck();
+    let deck = getActiveDeck();
     if (!deck) return;
-    const idx = deck.mainboard.findIndex(c => c.id === cardId);
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
+    const idx = deck.mainboard.findIndex(c => c.id === cardId || canonicalCardId(c.name) === cardId);
     if (idx === -1) return;
     const card = deck.mainboard[idx];
     if (card.isCommander) return;
 
-    const maxCopies = card.isBasic ? 99 : (deck.format === 'commander' ? 1 : 4);
+    const maxCopies = isBasicCard(card) ? 99 : (deck.format === 'commander' ? 1 : 4);
     const nextQty = (card.qty || 1) + delta;
     if (nextQty > maxCopies) return;
     pushUndo();
@@ -1580,7 +1718,7 @@
     let deck = getActiveDeck();
     if (!deck) return;
     if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
-    const idx = deck.mainboard.findIndex(c => c.id === cardId);
+    const idx = deck.mainboard.findIndex(c => c.id === cardId || canonicalCardId(c.name) === cardId);
     if (idx === -1) return;
     const card = deck.mainboard[idx];
     if (card.isCommander) {
@@ -1589,19 +1727,9 @@
     }
 
     pushUndo();
+    addCardToConsidering(deck, card, 1, true);
 
-    const trayIdx = deck.considering.findIndex(c => c.id === card.id);
-    if (trayIdx !== -1) {
-      const existing = deck.considering[trayIdx];
-      existing.qty = (existing.qty || 1) + 1;
-      existing.wasCut = true;
-      deck.considering.splice(trayIdx, 1);
-      deck.considering.unshift(existing);
-    } else {
-      deck.considering.unshift({ ...clone(card), qty: 1, wasCut: true });
-    }
-
-    if (card.qty > 1) card.qty -= 1;
+    if ((card.qty || 1) > 1) card.qty -= 1;
     else deck.mainboard.splice(idx, 1);
 
     if (state.selectedCardId === cardId && !deck.mainboard.some(c => c.id === cardId)) {
@@ -1618,15 +1746,23 @@
     let deck = getActiveDeck();
     if (!deck) return;
     if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
-    const idx = deck.considering.findIndex(c => c.id === cardId);
+    const idx = deck.considering.findIndex(c => c.id === cardId || canonicalCardId(c.name) === cardId);
     if (idx === -1) return;
     const card = deck.considering[idx];
+    const targetKey = normCardName(card.name);
 
     pushUndo();
-    const ok = addCardToDeck(deck, card, 1, false);
-    if (!ok) return;
-    if (card.qty > 1) card.qty -= 1;
-    else deck.considering.splice(idx, 1);
+    const ok = addCardToDeck(deck, card, 1, false, { removeFromConsidering: false });
+    if (!ok) {
+      state.undoStack.pop();
+      return;
+    }
+    // Re-find by normalized card name so restoring 1 card NEVER removes a neighbor in Considering
+    const curIdx = deck.considering.findIndex(c => normCardName(c.name) === targetKey);
+    if (curIdx !== -1) {
+      if ((deck.considering[curIdx].qty || 1) > 1) deck.considering[curIdx].qty -= 1;
+      else deck.considering.splice(curIdx, 1);
+    }
 
     persistState();
     renderAll();
@@ -1634,9 +1770,11 @@
   }
 
   function toggleRoleTag(cardId, role) {
-    const deck = getActiveDeck();
+    let deck = getActiveDeck();
     if (!deck) return;
-    const card = deck.mainboard.find(c => c.id === cardId) || deck.considering.find(c => c.id === cardId);
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
+    const card = deck.mainboard.find(c => c.id === cardId || canonicalCardId(c.name) === cardId)
+      || deck.considering.find(c => c.id === cardId || canonicalCardId(c.name) === cardId);
     if (!card) return;
     if (!card.tags) card.tags = [];
     const i = card.tags.indexOf(role);
@@ -1649,13 +1787,15 @@
   function resetSampleDraft() {
     const deck = getActiveDeck();
     if (!deck || !deck.isSample) return;
-    deck.mainboard = clone(SAMPLE_RAFFINE_MAINBOARD);
-    deck.considering = clone(SAMPLE_RAFFINE_CONSIDERING);
+    const fresh = makeStarterDecks().find(s => s.id === deck.id);
+    deck.mainboard = fresh ? fresh.mainboard : clone(SAMPLE_RAFFINE_MAINBOARD);
+    deck.considering = fresh ? fresh.considering : clone(SAMPLE_RAFFINE_CONSIDERING);
+    normalizeDeckCards(deck);
     state.undoStack = [];
-    state.selectedCardId = 'raffine';
+    state.selectedCardId = deck.mainboard[0]?.id || null;
     persistState();
     renderAll();
-    showToast('Restored 104-card Raffine draft.');
+    showToast(deck.id === 'sample-raffine' ? 'Restored 104-card Raffine draft.' : `Restored ${deck.name}.`);
   }
 
   // ==================== HEADER RENDER ====================
@@ -3411,6 +3551,7 @@
     }
 
     // Infer deck colors if not set by Commander
+    normalizeDeckCards(newDeck);
     if (!newDeck.colors.length) {
       const colSet = new Set();
       newDeck.mainboard.forEach(c => {
@@ -3760,11 +3901,12 @@
       }
       const addTray = e.target.closest('[data-sheet-add-tray]');
       if (addTray) {
-        const deck = getActiveDeck();
+        let deck = getActiveDeck();
         const card = state.qaResults[Number(addTray.dataset.sheetAddTray)];
-        if (deck && card && !deck.considering.some(x => x.name === card.name)) {
+        if (deck && card && !deck.considering.some(x => normCardName(x.name) === normCardName(card.name))) {
+          if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
           pushUndo();
-          deck.considering.unshift({ ...clone(card), qty: 1 });
+          addCardToConsidering(deck, card, 1, false);
           persistState(); renderAll(); showToast(`Added ${card.name} to Considering.`);
         }
         closeMobileCardSheet();
@@ -4196,9 +4338,10 @@
       const tBtn = e.target.closest('[data-qa-tray]');
       if (tBtn) {
         const card = state.qaResults[Number(tBtn.dataset.qaTray)];
-        if (card && !deck.considering.some(x => x.name === card.name)) {
+        if (card && !deck.considering.some(x => normCardName(x.name) === normCardName(card.name))) {
+          if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
           pushUndo();
-          deck.considering.unshift({ ...clone(card), qty: 1 });
+          addCardToConsidering(deck, card, 1, false);
           persistState();
           renderAll();
           showToast(`Added ${card.name} to Considering.`);
@@ -4234,15 +4377,22 @@
         else if (e.key === 'ArrowUp') { e.preventDefault(); state.qaIdx = Math.max(0, state.qaIdx - 1); renderQuickAdd(); }
         else if (e.key === 'Enter' && state.qaResults[state.qaIdx]) {
           e.preventDefault();
-          const deck = getActiveDeck();
+          let deck = getActiveDeck();
           const card = state.qaResults[state.qaIdx];
           if (deck && card) {
+            if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
             pushUndo();
             if (e.shiftKey) {
-              if (!deck.considering.some(x => x.name === card.name)) deck.considering.unshift({ ...clone(card), qty: 1 });
-              persistState(); renderAll(); showToast(`Added ${card.name} to Considering.`);
+              if (!deck.considering.some(x => normCardName(x.name) === normCardName(card.name))) {
+                addCardToConsidering(deck, card, 1, false);
+                persistState(); renderAll(); showToast(`Added ${card.name} to Considering.`);
+              } else {
+                state.undoStack.pop();
+              }
             } else if (addCardToDeck(deck, card, 1, false)) {
               persistState(); renderAll(); showToast(`Added ${card.name} to deck.`);
+            } else {
+              state.undoStack.pop();
             }
           }
         }
