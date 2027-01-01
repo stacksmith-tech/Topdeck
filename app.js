@@ -1063,6 +1063,8 @@
     startCmdrColors: new Set(),
     startCmdrPlaystyle: 'popular',
     startCmdrSort: 'edhrec',
+    startFiltersOpen: false,
+    quickFilling: false,
     starterFilter: 'all', // 'all' | 'precons' | 'starters'
     startCmdrTimer: null,
     startCmdrReqId: 0,
@@ -1660,12 +1662,50 @@
     if (tipEl) tipEl.textContent = psMeta.tip;
     document.getElementById('start-cmdr-sort').value = state.startCmdrSort;
 
+    // Sync mobile collapsible Filters drawer & active count badge
+    const activeFilterCount = state.startCmdrColors.size + (state.startCmdrSort !== 'edhrec' ? 1 : 0);
+    const filterDrawer = document.getElementById('start-filters-drawer');
+    const filterBtn = document.getElementById('btn-start-filters');
+    const filterBadge = document.getElementById('start-filters-badge');
+    const filterClear = document.getElementById('btn-start-filters-clear');
+    if (filterDrawer) filterDrawer.classList.toggle('open', state.startFiltersOpen);
+    if (filterBtn) {
+      filterBtn.setAttribute('aria-expanded', String(state.startFiltersOpen));
+      filterBtn.classList.toggle('has-active', activeFilterCount > 0);
+    }
+    if (filterBadge) {
+      filterBadge.hidden = activeFilterCount === 0;
+      if (activeFilterCount > 0) filterBadge.textContent = String(activeFilterCount);
+    }
+    if (filterClear) filterClear.hidden = activeFilterCount === 0;
+
     if (isCmdr && state.startCmdr) {
       document.getElementById('start-selected-cmdr').textContent = `Selected: ${state.startCmdr.name}`;
       document.getElementById('start-selected-name-cta').textContent = state.startCmdr.name;
       const thumb = document.getElementById('start-selected-thumb');
       thumb.src = getCardImgUrl(state.startCmdr, 'art');
       thumb.alt = state.startCmdr.name;
+    }
+
+    // Sync mobile sticky bottom CTA bar (#start-sticky-bar)
+    const stickyThumb = document.getElementById('start-sticky-thumb');
+    const stickyLabel = document.getElementById('start-sticky-label');
+    const stickyName = document.getElementById('start-sticky-name');
+    const stickyBtn = document.getElementById('btn-start-building-sticky');
+    if (stickyThumb && stickyLabel && stickyName && stickyBtn) {
+      if (isCmdr && state.startCmdr) {
+        stickyThumb.hidden = false;
+        stickyThumb.src = getCardImgUrl(state.startCmdr, 'art');
+        stickyThumb.alt = state.startCmdr.name;
+        stickyLabel.textContent = 'Commander';
+        stickyName.textContent = state.startCmdr.name;
+        stickyBtn.textContent = 'Start Building →';
+      } else {
+        stickyThumb.hidden = true;
+        stickyLabel.textContent = '60-Card Format';
+        stickyName.textContent = (document.getElementById('start-deck-name')?.value || '').trim() || 'New 60-Card Deck';
+        stickyBtn.textContent = 'Start 60-Card Deck →';
+      }
     }
 
     const grid = document.getElementById('start-cmdr-grid');
@@ -2120,6 +2160,202 @@
     persistState();
     renderAll();
     showToast(count ? 'Added Sol Ring & Arcane Signet!' : 'Sol Ring & Arcane Signet are already in your deck.');
+  }
+
+  const WASTES_BASIC_CARD = {
+    id: 'wastes',
+    name: 'Wastes',
+    cost: '',
+    cmc: 0,
+    type: 'Land',
+    typeLine: 'Basic Land',
+    oracle: '{T}: Add {C}.',
+    pt: '',
+    usd: 0,
+    colors: [],
+    isBasic: true,
+    produces: ['C'],
+    imgPath: 'front/6/0/60682c00-c661-4a9d-8326-f3f014a04e3e.jpg?1791578440',
+    tags: []
+  };
+
+  async function quickFillStarterCore() {
+    if (state.quickFilling) return;
+    let deck = getActiveDeck();
+    if (!deck) return;
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
+
+    const beforeStats = computeStats(deck);
+    if (beforeStats.total >= 15) {
+      showToast('Deck already has 15+ cards — use + Add Card to customize further.');
+      return;
+    }
+
+    state.quickFilling = true;
+    const setFillBusy = busy => {
+      const btn = document.getElementById('btn-quick-fill-core');
+      if (btn) {
+        btn.disabled = busy;
+        btn.textContent = busy ? 'Filling Starter Core…' : '✨ Quick-Fill Starter Core';
+      }
+      document.querySelectorAll('[data-action="quick-fill-core"]').forEach(b => {
+        b.disabled = busy;
+        b.textContent = busy ? 'Filling Starter Core…' : '✨ Quick-Fill Starter Core';
+      });
+    };
+    setFillBusy(true);
+
+    try {
+      // Guarantee v1 baseline exists and save a safety snapshot if user made manual edits since v1
+      ensureDeckSchemaV2(deck, 'Initial decklist');
+      if (countDiffChanges(getUncommittedDiff(deck)) > 0) {
+        appendDeckSnapshot(deck, { note: 'Before Quick-Fill Starter Core', auto: true });
+      }
+      pushUndo();
+
+      let addedLands = 0;
+      let addedRamp = 0;
+      let addedTheme = 0;
+      let scryfallOnline = true;
+
+      if (deck.format === 'commander') {
+        const cmdr = deck.mainboard.find(c => c.isCommander);
+        const colors = (deck.colors && deck.colors.length)
+          ? [...deck.colors]
+          : (cmdr && cmdr.colors && cmdr.colors.length)
+            ? [...cmdr.colors]
+            : [];
+        const colorSet = new Set(colors);
+
+        // 1. Balanced Starter Lands (up to 36)
+        const targetLands = 36;
+        let remaining = Math.max(0, targetLands - beforeStats.lands);
+        if (remaining > 0) {
+          if (colors.length >= 2 && !deck.mainboard.some(c => normCardName(c.name) === 'command tower')) {
+            if (addCardToDeck(deck, COMMAND_TOWER_CARD, 1, true)) {
+              addedLands += 1;
+              remaining -= 1;
+            }
+          }
+          if (remaining > 0) {
+            if (colors.length === 0) {
+              if (addCardToDeck(deck, WASTES_BASIC_CARD, remaining, true)) addedLands += remaining;
+            } else {
+              const perColor = Math.floor(remaining / colors.length);
+              let extra = remaining % colors.length;
+              colors.forEach(col => {
+                const basic = BASIC_LANDS[col];
+                const cnt = perColor + (extra > 0 ? 1 : 0);
+                if (extra > 0) extra -= 1;
+                if (basic && cnt > 0 && addCardToDeck(deck, basic, cnt, true)) addedLands += cnt;
+              });
+            }
+          }
+        }
+
+        // 2. Starter Ramp (Sol Ring + Arcane Signet — colorless, always color-identity legal)
+        if (addCardToDeck(deck, SOL_RING_CARD, 1, true)) addedRamp += 1;
+        if (addCardToDeck(deck, ARCANE_SIGNET_CARD, 1, true)) addedRamp += 1;
+
+        // 3. ~10 Live Scryfall Theme Staples matched to Commander themes & color identity
+        const targetTheme = 10;
+        const themeInfo = detectCommanderThemes(cmdr);
+        const idClause = colors.length ? `id<=${colors.join('').toLowerCase()}` : 'id=c';
+        const queries = [
+          `f:commander ${idClause} (${themeInfo.query}) -t:land -is:digital game:paper`,
+          `f:commander ${idClause} -t:land -is:digital game:paper`
+        ];
+
+        for (const q of queries) {
+          if (addedTheme >= targetTheme) break;
+          try {
+            const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec&dir=asc&unique=cards`;
+            const res = await fetch(url, { headers: { Accept: 'application/json' } });
+            if (res.status === 404) continue;
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            for (const sc of (json.data || [])) {
+              if (addedTheme >= targetTheme) break;
+              const card = scryfallToCard(sc);
+              if (!card || !card.name || card.type === 'Land') continue;
+              if (deck.mainboard.some(c => normCardName(c.name) === normCardName(card.name))) continue;
+              if (!(card.colors || []).every(col => colorSet.has(col))) continue;
+              if (addCardToDeck(deck, card, 1, true)) {
+                cacheCardMetadata(card);
+                addedTheme += 1;
+              }
+            }
+          } catch (_) {
+            scryfallOnline = false;
+            break;
+          }
+        }
+      } else {
+        // 60-Card Format: 24 balanced starter lands + up to 12 iconic staples
+        const colors = beforeStats.activeColors.length ? [...beforeStats.activeColors] : ['U', 'R'];
+        const colorSet = new Set(colors);
+        const neededLands = Math.max(0, 24 - beforeStats.lands);
+        if (neededLands > 0) {
+          const perColor = Math.floor(neededLands / colors.length);
+          let extra = neededLands % colors.length;
+          colors.forEach(col => {
+            const basic = BASIC_LANDS[col];
+            const cnt = perColor + (extra > 0 ? 1 : 0);
+            if (extra > 0) extra -= 1;
+            if (basic && cnt > 0 && addCardToDeck(deck, basic, cnt, true)) addedLands += cnt;
+          });
+        }
+
+        const targetStaples = 12;
+        try {
+          const q = `(f:standard or f:pioneer) id<=${colors.join('').toLowerCase()} -t:land -is:digital game:paper`;
+          const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec&dir=asc&unique=cards`;
+          const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          for (const sc of (json.data || [])) {
+            if (addedTheme >= targetStaples) break;
+            const card = scryfallToCard(sc);
+            if (!card || !card.name || card.type === 'Land') continue;
+            if (!(card.colors || []).every(col => colorSet.has(col))) continue;
+            const qty = Math.min(2, targetStaples - addedTheme);
+            if (addCardToDeck(deck, card, qty, true)) {
+              cacheCardMetadata(card);
+              addedTheme += qty;
+            }
+          }
+        } catch (_) {
+          scryfallOnline = false;
+          // Graceful local fallback for 60-card offline
+          for (const c of STARTER_IZZET_MAINBOARD) {
+            if (addedTheme >= targetStaples) break;
+            if (c.type === 'Land') continue;
+            if (!(c.colors || []).every(col => colorSet.has(col))) continue;
+            const qty = Math.min(2, targetStaples - addedTheme);
+            if (addCardToDeck(deck, c, qty, true)) addedTheme += qty;
+          }
+        }
+      }
+
+      normalizeDeckCards(deck);
+      persistState();
+      renderAll();
+      dealHand(0);
+
+      const totalAdded = addedLands + addedRamp + addedTheme;
+      if (!scryfallOnline && addedTheme === 0) {
+        showToast(`Added ${addedLands} lands & ${addedRamp} ramp (offline — search online for theme staples).`);
+      } else {
+        const parts = [];
+        if (addedLands) parts.push(`${addedLands} lands`);
+        if (addedRamp) parts.push('ramp');
+        if (addedTheme) parts.push(`${addedTheme} ${deck.format === 'commander' ? 'theme staples' : 'staples'}`);
+        showToast(`Added ${totalAdded} starter cards (${parts.join(', ')}) — revert anytime in History.`);
+      }
+    } finally {
+      state.quickFilling = false;
+      setFillBusy(false);
+    }
   }
 
   function adjustCardQty(cardId, delta) {
@@ -2666,7 +2902,16 @@
       buildBar.hidden = false;
       const left = Math.abs(over);
       document.getElementById('build-bar-title').textContent = `Build Checklist · ${left} card${left === 1 ? '' : 's'} to reach ${deck.targetSize}`;
-      document.getElementById('build-bar-sub').textContent = 'Click any role pill to search Scryfall cards for your deck.';
+      document.getElementById('build-bar-sub').textContent = stats.total < 15
+        ? 'Adds balanced starter lands, ramp & ~10 theme staples with Quick-Fill (undoable via History), or click any role pill below.'
+        : 'Click any role pill to search Scryfall cards for your deck.';
+
+      const quickFillBtn = document.getElementById('btn-quick-fill-core');
+      if (quickFillBtn) {
+        quickFillBtn.hidden = stats.total >= 15;
+        quickFillBtn.disabled = state.quickFilling;
+        quickFillBtn.textContent = state.quickFilling ? 'Filling Starter Core…' : '✨ Quick-Fill Starter Core';
+      }
 
       const targetLands = deck.format === 'commander' ? 36 : 24;
       document.getElementById('btn-starter-lands').hidden = stats.lands >= targetLands;
@@ -2785,8 +3030,9 @@
       html += `
         <div class="empty-builder-card">
           <h3>${stats.total === 0 ? 'Your 60-Card Canvas is Ready' : `Ready to build around ${esc(stats.cmdr?.name || deck.name)}`}</h3>
-          <p>Start by adding a balanced starter mana base, or click any role in the Build Checklist above to search real Magic cards on Scryfall.</p>
+          <p>Jump-start your deck in one click with balanced starter lands, ramp &amp; ~10 theme staples (undoable anytime via History), or search Scryfall card by card.</p>
           <div class="empty-builder-actions">
+            <button type="button" class="btn btn-quick-fill" data-action="quick-fill-core" ${state.quickFilling ? 'disabled' : ''}>${state.quickFilling ? 'Filling Starter Core…' : '✨ Quick-Fill Starter Core'}</button>
             <button type="button" class="btn btn-primary" data-action="open-add">+ Search &amp; Add Cards (/)</button>
             <button type="button" class="btn" data-action="starter-lands">+ Add Starter Lands</button>
             ${deck.format === 'commander' ? '<button type="button" class="btn btn-ghost" data-action="starter-ramp">+ Sol Ring &amp; Signet</button>' : ''}
@@ -5208,7 +5454,29 @@
 
     document.getElementById('start-deck-name').addEventListener('input', () => {
       state.startNameTouched = true;
+      if (state.startFormat !== 'commander') {
+        const stickyName = document.getElementById('start-sticky-name');
+        if (stickyName) stickyName.textContent = document.getElementById('start-deck-name').value.trim() || 'New 60-Card Deck';
+      }
     });
+
+    document.getElementById('btn-start-filters').addEventListener('click', () => {
+      state.startFiltersOpen = !state.startFiltersOpen;
+      renderStartScreen();
+    });
+    document.getElementById('btn-start-filters-clear').addEventListener('click', () => {
+      state.startCmdrColors.clear();
+      state.startCmdrSort = 'edhrec';
+      document.getElementById('start-cmdr-sort').value = 'edhrec';
+      fetchCommandersLive();
+    });
+    document.getElementById('start-sticky-preview').addEventListener('click', () => {
+      if (state.startFormat !== 'commander' || !state.startCmdr) return;
+      const list = state.startCmdrResults.length ? state.startCmdrResults : STARTER_COMMANDERS;
+      const idx = list.findIndex(c => c.name === state.startCmdr.name);
+      openMobileCardSheet(state.startCmdr, 'commander', idx >= 0 ? idx : null);
+    });
+    document.getElementById('btn-start-building-sticky').addEventListener('click', createNewDeckFromStart);
 
     document.getElementById('start-cmdr-search').addEventListener('input', () => {
       clearTimeout(state.startCmdrTimer);
@@ -5466,6 +5734,7 @@
     // Deck View Controls
     document.getElementById('undo-btn').addEventListener('click', undo);
     document.getElementById('reset-btn').addEventListener('click', resetSampleDraft);
+    document.getElementById('btn-quick-fill-core').addEventListener('click', quickFillStarterCore);
     document.getElementById('btn-starter-lands').addEventListener('click', addStarterLands);
     document.getElementById('btn-starter-ramp').addEventListener('click', addStarterRamp);
     document.getElementById('btn-delete-deck').addEventListener('click', deleteCurrentDeck);
@@ -5505,7 +5774,8 @@
     document.getElementById('view-deck').addEventListener('click', e => {
       const act = e.target.closest('[data-action]');
       if (act) {
-        if (act.dataset.action === 'open-add') openQuickAdd();
+        if (act.dataset.action === 'quick-fill-core') quickFillStarterCore();
+        else if (act.dataset.action === 'open-add') openQuickAdd();
         else if (act.dataset.action === 'starter-lands') addStarterLands();
         else if (act.dataset.action === 'starter-ramp') addStarterRamp();
         return;

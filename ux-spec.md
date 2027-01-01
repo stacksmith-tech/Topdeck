@@ -257,7 +257,8 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
 | [Art] [Deck Switcher v] [+ New Deck]   [1 Deck*] [2 Stats & Mana] [3 Sample Hand]   [1 / 100]     |
 +---------------------------------------------------------------------------------------------------+
 | GUIDED BUILD CHECKLIST (shown while deck < target — click any chip to launch scoped card search)  |
-| [Lands 0/36] [Ramp 0/10] [Draw 0/10] [Removal 0/10] [Core 0/33]      [ + Add Starter Lands ]      |
+| [Lands 0/36] [Ramp 0/10] [Draw 0/10] [Removal 0/10] [Core 0/33]                                   |
+| [ ✨ Quick-Fill Starter Core (<15 cards) ]   [ + Add Starter Lands ]   [ + Sol Ring & Signet ]    |
 +---------------------------------------------------------------------------------------------------+
 ```
 
@@ -275,8 +276,9 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
      - **Commander:** `Lands 0/36`, `Ramp 0/10`, `Draw 0/10`, `Removal 0/10`, `Core 0/33`
      - **60-Card:** `Lands 0/24`, `Core 0/24`, `Spells 0/12`
    - Clicking any checklist chip opens `+ Add Card` pre-filled with a working Scryfall search query for that role, automatically scoped to the Commander's color identity.
-4. **1-Click "Add Starter Lands":**
-   - Available on empty or low-land decks to populate balanced basic lands in the Commander's color identity (plus *Command Tower* for multicolor Commander, with embedded real `cards.scryfall.io` art for all 5 basics, *Command Tower*, *Sol Ring*, and *Arcane Signet*).
+4. **1-Click "Add Starter Lands" & Opt-In `✨ Quick-Fill Starter Core` (`< 15` cards):**
+   - **Add Starter Lands:** Available on empty or low-land decks to populate balanced basic lands in the Commander's color identity (plus *Command Tower* for multicolor Commander, with embedded real `cards.scryfall.io` art for all 5 basics, *Command Tower*, *Sol Ring*, and *Arcane Signet*).
+   - **Opt-In `✨ Quick-Fill Starter Core` (`#btn-quick-fill-core`, shown on decks `< 15` cards):** Bridges the `1 / 100` blank-canvas cliff in one click so `Stats & Mana`, Official Brackets, and `Sample Hand` immediately become meaningful. Before filling, it ensures a `v1` baseline / safety snapshot exists in History so 1-click **History → Restore `v1`** reverts completely. For **Commander**, it adds balanced Starter Lands (up to 36 + *Command Tower*), color-legal Starter Ramp (*Sol Ring*, *Arcane Signet*), and ~10 live Scryfall Commander-synergy nonland staples via `detectCommanderThemes(commander)` (`order=edhrec`, strictly singleton, deduplicated by canonical ID, with graceful offline fallback to local lands + ramp). For **60-Card**, it adds 24 balanced lands + ~12 format staples respecting 4-copy limits.
 5. **Smart Suggestions When Picking (Commanders & Cards):**
    - **Commander Playstyle Suggestions (Start Your Deck):** A clean horizontal-scrollable row of Playstyle chips (`✨ Popular`, `⚔️ Equipment`, `🦕 Big Creatures`, `✨ +1/+1 Counters`, `💀 Graveyard`, `👑 Tokens`, `🧙 Spellslinger`, `🐉 Tribal`) queries live Scryfall (`is:commander f:commander ... order=edhrec`) for theme-matched Commanders—combining cleanly with WUBRGC color filters and search—alongside a concise 1-line playstyle tip.
    - **Dynamic `✨ Suggested` Synergy & Deck-Gap Tab (`+ Add Card /`):** Placed first in the `+ Add Card` filter bar, this engine inspects ANY active Commander's oracle text, type line, and color identity (`detectCommanderThemes`: Equipment/Voltron, Auras, +1/+1 Counters, Tokens, Graveyard/Reanimator, Artifacts, Enchantments, Spellslinger, Landfall, Lifegain, Sacrifice/Aristocrats, Blink/ETB, Discard/Connive, and Tribal subtypes like Dinosaurs, Merfolk, Vampires, Goblins, Elves, Dragons, Zombies, Angels, Wizards) and runs a live color-scoped Scryfall synergy query (`order=edhrec`). It also surfaces 1-tap **"Deck Needs:"** pills from the Build Checklist (e.g. `+ Needs Ramp (4/10)`) directly inside the Suggestions banner, with desktop Hover Popovers and mobile Tap-to-Preview sheets (`← Prev / Next →`) working seamlessly on every suggested card.
@@ -388,7 +390,9 @@ Adds real optional accounts, built-in email verification, and cross-device cloud
 ### Responsive Behavior
 - **Desktop (`≥1280px`):** 4–5 card visual grid alongside the calm right-side Card Preview; 3 probability cards in a single row; spacious 7-card Sample Hand spread.
 - **Tablet (`768px – 1279px`):** 3-card grid with Card Preview collapsing into a slide-over drawer; Stats charts stack cleanly into two rows.
-- **Mobile (`<768px`):** 2-column card image grid, compact top header with 3 full-width tabs, tap-to-preview-before-picking bottom sheet (`← Prev` / `Next →` browsing, oracle text, Color Identity, USD price, and `Choose as Commander` / `Start Building →` / `+ Add to Deck` actions), and horizontally scrollable or 2-up Sample Hand cards.
+- **Mobile (`≤ 640px` / `< 768px`):**
+  - **Start Your Deck First-Fold Polish (`≤ 640px`):** Collapses the 6 Color Identity buttons (`W/U/B/R/G/C`) and Sort dropdown inside a collapsible filter drawer toggled by a compact `44px` **`Filters`** pill (`#btn-start-filters`, with an active count badge like `Filters · 2` + `Clear` link) beside Search, keeping horizontal Playstyle chips compact so Commander card art starts high in the first iPhone 14 viewport (`y ≤ 340px`). Pins a glassmorphic **sticky bottom CTA bar** (`#start-sticky-bar`, respecting `env(safe-area-inset-bottom)`) with the selected Commander thumbnail + name (tappable to preview) and primary **`Start Building →`** (`Start 60-Card Deck →` in 60-Card mode) while keeping Desktop (`> 640px`) expanded and unchanged.
+  - **Deck & Modals:** 2-column card image grid, compact top header with 3 full-width tabs, tap-to-preview-before-picking bottom sheet (`← Prev` / `Next →` browsing, oracle text, Color Identity, USD price, and `Choose as Commander` / `Start Building →` / `+ Add to Deck` actions), `92dvh` History/Account bottom sheets (`16px` inputs), and horizontally scrollable or 2-up Sample Hand cards.
 
 ### Keyboard Shortcuts
 

@@ -115,25 +115,38 @@
             </div>
 
             <div class="start-cmdr-controls">
-              <div class="cmdr-color-filters" id="start-cmdr-colors" role="group" aria-label="Filter Commanders by color">
-                <button type="button" class="color-pip-btn" data-cmdr-color="W" title="Include White">W</button>
-                <button type="button" class="color-pip-btn" data-cmdr-color="U" title="Include Blue">U</button>
-                <button type="button" class="color-pip-btn" data-cmdr-color="B" title="Include Black">B</button>
-                <button type="button" class="color-pip-btn" data-cmdr-color="R" title="Include Red">R</button>
-                <button type="button" class="color-pip-btn" data-cmdr-color="G" title="Include Green">G</button>
-                <button type="button" class="color-pip-btn" data-cmdr-color="C" title="Colorless only">C</button>
+              <div class="start-search-filter-row">
+                <div class="cmdr-search-bar start-cmdr-search">
+                  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8.5 3a5.5 5.5 0 1 0 3.47 9.76l3.88 3.89a.75.75 0 1 0 1.06-1.06l-3.89-3.88A5.5 5.5 0 0 0 8.5 3ZM4.5 8.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"/></svg>
+                  <input type="text" id="start-cmdr-search" placeholder="Search all Commanders..." autocomplete="off" />
+                  <span class="search-status" id="start-cmdr-status"></span>
+                </div>
+
+                <button type="button" class="btn btn-filters-toggle" id="btn-start-filters" aria-expanded="false" aria-controls="start-filters-drawer">
+                  <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 4.75A.75.75 0 0 1 3.75 4h12.5a.75.75 0 0 1 .56 1.25L12 10.65v4.6a.75.75 0 0 1-1.15.63l-2.5-1.56A.75.75 0 0 1 8 13.68v-3.03L3.19 5.25A.75.75 0 0 1 3 4.75Z"/></svg>
+                  <span id="start-filters-label">Filters</span>
+                  <span class="filter-count-badge" id="start-filters-badge" hidden>0</span>
+                </button>
               </div>
 
-              <select id="start-cmdr-sort" class="qa-sort-select" aria-label="Sort Commanders">
-                <option value="edhrec">Popular (EDHREC)</option>
-                <option value="name">Name A–Z</option>
-                <option value="cmc">Mana Value ↑</option>
-              </select>
+              <div class="start-filters-drawer" id="start-filters-drawer">
+                <div class="cmdr-color-filters" id="start-cmdr-colors" role="group" aria-label="Filter Commanders by color">
+                  <button type="button" class="color-pip-btn" data-cmdr-color="W" title="Include White">W</button>
+                  <button type="button" class="color-pip-btn" data-cmdr-color="U" title="Include Blue">U</button>
+                  <button type="button" class="color-pip-btn" data-cmdr-color="B" title="Include Black">B</button>
+                  <button type="button" class="color-pip-btn" data-cmdr-color="R" title="Include Red">R</button>
+                  <button type="button" class="color-pip-btn" data-cmdr-color="G" title="Include Green">G</button>
+                  <button type="button" class="color-pip-btn" data-cmdr-color="C" title="Colorless only">C</button>
+                </div>
 
-              <div class="cmdr-search-bar start-cmdr-search">
-                <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8.5 3a5.5 5.5 0 1 0 3.47 9.76l3.88 3.89a.75.75 0 1 0 1.06-1.06l-3.89-3.88A5.5 5.5 0 0 0 8.5 3ZM4.5 8.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"/></svg>
-                <input type="text" id="start-cmdr-search" placeholder="Search all Commanders..." autocomplete="off" />
-                <span class="search-status" id="start-cmdr-status"></span>
+                <div class="start-sort-clear-row">
+                  <select id="start-cmdr-sort" class="qa-sort-select" aria-label="Sort Commanders">
+                    <option value="edhrec">Popular (EDHREC)</option>
+                    <option value="name">Name A–Z</option>
+                    <option value="cmc">Mana Value ↑</option>
+                  </select>
+                  <button type="button" class="link-btn start-filters-clear" id="btn-start-filters-clear" hidden>Clear</button>
+                </div>
               </div>
             </div>
           </div>
@@ -270,6 +283,7 @@
             <span id="build-bar-sub">Click any role pill below to search Scryfall cards that fit your deck.</span>
           </div>
           <div class="build-bar-actions">
+            <button type="button" class="btn btn-sm btn-quick-fill" id="btn-quick-fill-core" title="Adds balanced starter lands, ramp &amp; ~10 theme staples — undoable via History" hidden>✨ Quick-Fill Starter Core</button>
             <button type="button" class="btn btn-sm btn-primary" id="btn-starter-lands">+ Starter Lands</button>
             <button type="button" class="btn btn-sm btn-ghost" id="btn-starter-ramp" hidden>+ Sol Ring &amp; Signet</button>
             <button type="button" class="btn btn-sm btn-ghost" id="btn-delete-deck" hidden>Delete Deck</button>
@@ -597,6 +611,20 @@
       <strong>Drop MTG Decklist (.txt / .dec)</strong>
       <span>Compatible with Topdeck, Moxfield, Archidekt, MTGO &amp; Arena</span>
     </div>
+  </div>
+
+  <!-- Mobile Sticky Bottom CTA Bar (<= 640px on Start Your Deck only) -->
+  <div class="start-sticky-bar" id="start-sticky-bar" role="region" aria-label="Start building selected deck">
+    <button type="button" class="start-sticky-preview" id="start-sticky-preview" title="Preview selected Commander">
+      <img id="start-sticky-thumb" class="start-sticky-thumb" alt="Selected Commander" />
+      <div class="start-sticky-meta">
+        <span class="start-sticky-label" id="start-sticky-label">Commander</span>
+        <strong class="start-sticky-name" id="start-sticky-name">Atraxa, Praetors' Voice</strong>
+      </div>
+    </button>
+    <button type="button" class="btn btn-cta start-sticky-cta" id="btn-start-building-sticky">
+      Start Building →
+    </button>
   </div>
 
   <!-- Mobile Fixed Bottom Tab Bar (<= 640px when in a deck workspace) -->

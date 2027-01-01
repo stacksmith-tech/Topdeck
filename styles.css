@@ -1049,6 +1049,68 @@ body.notes-on .sketch-note {
   flex-wrap: wrap;
 }
 
+.start-search-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  order: 2;
+}
+
+.start-filters-drawer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  order: 1;
+}
+
+.start-sort-clear-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-filters-toggle {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border-color: var(--border-strong);
+  background: var(--surface-elev);
+  color: var(--text);
+}
+
+.btn-filters-toggle.has-active {
+  border-color: rgba(229, 192, 123, 0.58);
+  background: rgba(229, 192, 123, 0.14);
+  color: var(--gold);
+}
+
+.filter-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: #16120b;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.start-filters-clear {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Mobile-only sticky Start Building CTA bar (hidden on Desktop > 640px) */
+.start-sticky-bar {
+  display: none;
+}
+
 .cmdr-color-filters {
   display: inline-flex;
   align-items: center;
@@ -1640,6 +1702,24 @@ body.notes-on .sketch-note {
   flex-wrap: wrap;
 }
 
+.btn-quick-fill {
+  background: linear-gradient(135deg, rgba(229, 192, 123, 0.24), rgba(212, 165, 77, 0.14));
+  border-color: rgba(229, 192, 123, 0.6);
+  color: #fae3b0;
+  font-weight: 700;
+}
+
+.btn-quick-fill:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(229, 192, 123, 0.34), rgba(212, 165, 77, 0.22));
+  border-color: var(--gold);
+  color: #fff3d2;
+}
+
+.btn-quick-fill:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
 .checklist-chips {
   display: flex;
   align-items: center;
@@ -1913,10 +1993,18 @@ body.notes-on .sketch-note {
   border: 1px solid var(--border-strong);
   color: var(--text-3);
   margin-bottom: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cmdr-search-bar svg {
+  flex-shrink: 0;
 }
 
 .cmdr-search-bar input {
   flex: 1;
+  min-width: 0;
+  width: 0;
   border: none;
   background: transparent;
   outline: none;
@@ -1928,6 +2016,7 @@ body.notes-on .sketch-note {
   font-size: 11.5px;
   color: var(--aether);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cmdr-picker-grid {
@@ -4909,13 +4998,93 @@ body.cut-mode .row-cut-btn {
     padding: 0 6px 0 3px;
   }
 
-  /* Page container spacing + safe bottom clearance for fixed tab bar */
+  /* Page container spacing + safe bottom clearance for fixed tab bar & sticky start CTA */
   .page {
-    padding: 14px 12px 36px;
+    padding: 10px 12px 36px;
+  }
+
+  body.mode-start .page {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
   }
 
   body:not(.mode-start) .page {
     padding-bottom: calc(90px + env(safe-area-inset-bottom));
+  }
+
+  /* Mobile Sticky Bottom Start Building CTA Bar (Start screen only) */
+  body.mode-start .start-sticky-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 65;
+    background: rgba(12, 17, 26, 0.94);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid rgba(229, 192, 123, 0.32);
+    padding: 9px 12px calc(9px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  }
+
+  .start-sticky-preview {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+    border: none;
+    background: transparent;
+    padding: 0;
+    text-align: left;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .start-sticky-thumb {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    object-fit: cover;
+    object-position: center 20%;
+    border: 1px solid rgba(229, 192, 123, 0.5);
+    background: var(--surface-elev);
+    flex-shrink: 0;
+  }
+
+  .start-sticky-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .start-sticky-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--gold);
+  }
+
+  .start-sticky-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .start-sticky-cta {
+    width: auto !important;
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+    flex-shrink: 0;
   }
 
   /* Fixed Mobile Bottom Tab Bar */
@@ -4971,24 +5140,36 @@ body.cut-mode .row-cut-btn {
     display: inline-flex;
   }
 
-  /* Start Your Deck mobile polish */
+  /* Start Your Deck mobile polish — card art high above the fold (y <= 340px) */
   .start-hero {
     margin-top: 0;
-    gap: 14px;
+    gap: 10px;
+  }
+
+  .start-top-row {
+    gap: 8px;
   }
 
   .start-title {
-    font-size: 24px;
+    font-size: 21px;
+    margin-bottom: 2px;
   }
 
   .start-subtitle {
-    font-size: 13.5px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .start-top-actions {
     width: 100%;
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
   }
 
   .start-format-switch {
@@ -4997,34 +5178,96 @@ body.cut-mode .row-cut-btn {
   }
 
   .fmt-btn {
-    min-height: 44px;
-    font-size: 13.5px;
+    min-height: 38px;
+    padding: 5px 8px;
+    font-size: 12.5px;
   }
 
   .btn-upload-hero {
-    width: 100%;
-    min-height: 44px;
-    font-size: 14px;
+    width: auto;
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
   }
 
   .start-commander-box {
-    padding: 14px 12px;
+    padding: 10px 10px 12px;
   }
 
   .start-section-bar {
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .start-section-label h2 {
+    font-size: 15px;
+  }
+
+  .selected-cmdr-pill {
+    display: none;
   }
 
   .start-cmdr-controls {
     width: 100%;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
+  }
+
+  .start-search-filter-row {
+    order: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .start-cmdr-search {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: 44px;
+    overflow: hidden;
+  }
+
+  #start-cmdr-status {
+    display: none;
+  }
+
+  .btn-filters-toggle {
+    display: inline-flex;
+    height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .start-filters-drawer {
+    order: 2;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: rgba(12, 17, 26, 0.55);
+    border: 1px solid var(--border);
+  }
+
+  .start-filters-drawer.open {
+    display: flex;
+  }
+
+  .start-sort-clear-row {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .cmdr-color-filters {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
+    gap: 6px;
   }
 
   .cmdr-color-filters::-webkit-scrollbar {
@@ -5032,27 +5275,34 @@ body.cut-mode .row-cut-btn {
   }
 
   .color-pip-btn {
-    width: 34px;
-    height: 34px;
-    font-size: 12.5px;
+    width: 36px;
+    height: 36px;
+    font-size: 13px;
     flex-shrink: 0;
   }
 
   #start-cmdr-sort {
-    height: 36px;
+    height: 38px;
     flex: 1;
     min-width: 130px;
   }
 
-  .start-cmdr-search {
-    width: 100%;
-    height: 42px;
+  .playstyle-bar {
+    margin-bottom: 8px;
+    gap: 4px;
   }
 
   .playstyle-chip {
-    min-height: 34px;
-    padding: 5px 12px;
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 4px 11px;
+    font-size: 12px;
+  }
+
+  .playstyle-tip {
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .qa-need-pill {
