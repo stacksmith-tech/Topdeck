@@ -323,6 +323,20 @@
   function hydrateOracle(card) {
     if (!card) return card;
     const out = { ...card };
+    if (typeof cardMetaCache !== 'undefined' && out.name) {
+      const cached = cardMetaCache[normCardName(out.name)];
+      if (cached) {
+        if (!out.oracle && cached.oracle) out.oracle = cached.oracle;
+        if (!out.typeLine && cached.typeLine) out.typeLine = cached.typeLine;
+        if (!out.pt && cached.pt) out.pt = cached.pt;
+        if (!out.imgPath && cached.imgPath) out.imgPath = cached.imgPath;
+        if (!out.imgUrl && cached.imgUrl) out.imgUrl = cached.imgUrl;
+        if (!out.backImgPath && cached.backImgPath) out.backImgPath = cached.backImgPath;
+        if (!out.backImgUrl && cached.backImgUrl) out.backImgUrl = cached.backImgUrl;
+        if (!out.fullName && cached.fullName) out.fullName = cached.fullName;
+        if (!out.layout && cached.layout) out.layout = cached.layout;
+      }
+    }
     if (!out.oracle && ORACLE_BY_NAME[out.name]) {
       const info = ORACLE_BY_NAME[out.name];
       out.oracle = info.oracle;
@@ -515,6 +529,8 @@
     cardMetaCache[key] = {
       id: canonicalCardId(card.name),
       name: card.name,
+      fullName: card.fullName || undefined,
+      layout: card.layout || undefined,
       cost: card.cost || '',
       cmc: Number(card.cmc || 0),
       type: card.type || inferCardType(card.typeLine || ''),
@@ -527,6 +543,8 @@
       produces: Array.isArray(card.produces) ? [...card.produces] : undefined,
       imgPath: card.imgPath || undefined,
       imgUrl: card.imgUrl || undefined,
+      backImgPath: card.backImgPath || undefined,
+      backImgUrl: card.backImgUrl || undefined,
       tags: Array.isArray(card.tags) ? [...card.tags] : []
     };
   }
@@ -781,6 +799,62 @@
     normalizeDeckCards(deck);
   }
 
+  async function hydrateMissingDeckCardsFromScryfall(targetDeckId) {
+    const targetDeck = state.decks.find(d => d.id === targetDeckId);
+    if (!targetDeck) return;
+    const isStub = c => c && c.name && !isBasicCard(c) && !c.imgPath && !c.imgUrl && !c.cost && !c.oracle;
+    const missingNames = Array.from(new Set([
+      ...(targetDeck.mainboard || []).filter(isStub).map(c => c.name),
+      ...(targetDeck.considering || []).filter(isStub).map(c => c.name)
+    ]));
+    if (!missingNames.length) return;
+
+    const resolvedMap = await resolveCardNamesBatch(missingNames);
+    const liveDeck = state.decks.find(d => d.id === targetDeckId);
+    if (!liveDeck || !resolvedMap || !resolvedMap.size) return;
+
+    let updatedAny = false;
+    const patchList = list => (list || []).forEach(c => {
+      if (!isStub(c)) return;
+      const hit = resolvedMap.get(normCardName(c.name));
+      if (!hit) return;
+      const keepRoles = Array.isArray(c.tags) && c.tags.length && !(c.tags.length === 1 && c.tags[0] === 'Synergy')
+        ? [...c.tags]
+        : [...(hit.tags || [])];
+      Object.assign(c, {
+        fullName: hit.fullName || c.fullName,
+        layout: hit.layout || c.layout,
+        cost: hit.cost || '',
+        cmc: Number(hit.cmc || 0),
+        type: hit.type || c.type,
+        typeLine: hit.typeLine || c.typeLine,
+        oracle: hit.oracle || '',
+        pt: hit.pt || '',
+        usd: typeof hit.usd === 'number' ? hit.usd : 0,
+        colors: Array.isArray(hit.colors) ? [...hit.colors] : [],
+        isBasic: isBasicCard(hit),
+        produces: Array.isArray(hit.produces) ? [...hit.produces] : c.produces,
+        imgPath: hit.imgPath || undefined,
+        imgUrl: hit.imgUrl || undefined,
+        backImgPath: hit.backImgPath || undefined,
+        backImgUrl: hit.backImgUrl || undefined,
+        tags: keepRoles
+      });
+      cacheCardMetadata(c);
+      updatedAny = true;
+    });
+
+    patchList(liveDeck.mainboard);
+    patchList(liveDeck.considering);
+    if (updatedAny) {
+      persistState({ targetDeckId, preserveTimestamp: true });
+      if (state.activeDeckId === targetDeckId) {
+        renderAll();
+        renderHistoryModal();
+      }
+    }
+  }
+
   function restoreDeckVersion(deck, entryId) {
     if (!deck) return null;
     if (deck.isSample && deck.id !== 'sample-raffine') {
@@ -808,11 +882,14 @@
 
     state.undoStack = [];
     state.selectedCardId = deck.mainboard[0]?.id || null;
+    state.previewFlippedCardId = null;
     state.history.selectedId = restoredEntry.id;
 
     persistState();
     renderAll();
+    dealHand(0);
     renderHistoryModal();
+    hydrateMissingDeckCardsFromScryfall(deck.id);
     showToast(hadUnsaved
       ? `Restored v${target.version} (auto-saved previous edits first).`
       : `Restored v${target.version} cleanly.`);
@@ -1048,6 +1125,7 @@
     cutMode: false,
     notesOn: false,
     selectedCardId: null,
+    previewFlippedCardId: null,
     selectedCurveMV: 2,
     undoStack: [],
     // Start-from-scratch Commander shelf state (loads all ~3,762 legal Commanders by default!)
@@ -1316,6 +1394,14 @@
     return Array.from(tags);
   }
 
+  function getCardFaceImgUrl(card, showBack = false) {
+    if (showBack && card) {
+      if (card.backImgPath) return `https://cards.scryfall.io/normal/${card.backImgPath}`;
+      if (card.backImgUrl) return card.backImgUrl;
+    }
+    return getCardImgUrl(card, 'normal');
+  }
+
   function scryfallToCard(sc) {
     const hasTwoFaces = Array.isArray(sc.card_faces) && sc.card_faces.length >= 2;
     const face = hasTwoFaces ? sc.card_faces[0] : null;
@@ -1325,14 +1411,28 @@
     const imgPath = normalUrl.startsWith('https://cards.scryfall.io/normal/')
       ? normalUrl.replace('https://cards.scryfall.io/normal/', '')
       : '';
+    const backUris = backFace && backFace.image_uris ? backFace.image_uris : null;
+    const backNormalUrl = backUris && backUris.normal ? backUris.normal : '';
+    const backImgPath = backNormalUrl.startsWith('https://cards.scryfall.io/normal/')
+      ? backNormalUrl.replace('https://cards.scryfall.io/normal/', '')
+      : '';
+
     const typeLine = sc.type_line || (face && face.type_line) || 'Card';
     const type = inferCardType(typeLine);
     const cost = sc.mana_cost || (face && face.mana_cost) || '';
+    const layout = sc.layout || '';
 
     let oracle = sc.oracle_text || '';
     let pt = '';
     if (hasTwoFaces) {
-      oracle = `${face.name} (${face.type_line || ''}):\n${face.oracle_text || ''}\n\n// Back: ${backFace.name} (${backFace.type_line || ''}):\n${backFace.oracle_text || ''}`.trim();
+      const dividerLabel = layout === 'adventure'
+        ? '// Adventure:'
+        : (layout === 'split' || layout === 'aftermath')
+          ? '// Split:'
+          : layout === 'flip'
+            ? '// Flip:'
+            : '// Back:';
+      oracle = `${face.name} (${face.type_line || ''}):\n${face.oracle_text || ''}\n\n${dividerLabel} ${backFace.name} (${backFace.type_line || ''}):\n${backFace.oracle_text || ''}`.trim();
       if (face.power !== undefined) pt = `${face.power}/${face.toughness}`;
       else if (face.loyalty) pt = `Loyalty ${face.loyalty}`;
     } else {
@@ -1343,12 +1443,14 @@
     const produces = Array.isArray(sc.produced_mana)
       ? sc.produced_mana.filter(c => ['W', 'U', 'B', 'R', 'G', 'C'].includes(c))
       : undefined;
-    const name = hasTwoFaces && sc.layout === 'modal_dfc' ? face.name : sc.name;
+    const name = hasTwoFaces && layout === 'modal_dfc' ? face.name : sc.name;
 
     return {
       id: canonicalCardId(name),
       scryfallId: sc.id || undefined,
       name,
+      fullName: sc.name && sc.name !== name ? sc.name : undefined,
+      layout: layout || undefined,
       cost,
       cmc: Number(sc.cmc || 0),
       type,
@@ -1362,6 +1464,8 @@
       produces: produces && produces.length ? produces : (type === 'Land' ? ['C'] : undefined),
       imgPath: imgPath || undefined,
       imgUrl: !imgPath && normalUrl ? normalUrl : undefined,
+      backImgPath: backImgPath || undefined,
+      backImgUrl: !backImgPath && backNormalUrl ? backNormalUrl : undefined,
       tags: inferTagsFromOracle(type, oracle, Number(sc.cmc || 0))
     };
   }
@@ -1437,7 +1541,7 @@
     const lines = String(oracleText).split(/\r?\n/).filter(l => l.trim().length > 0);
     return lines.map(line => {
       const trimmed = line.trim();
-      if (trimmed.startsWith('// Back:')) {
+      if (/^\/\/\s*(Back|Split|Adventure|Flip):/i.test(trimmed)) {
         return `<div class="pop-face-head">${esc(trimmed.replace(/^\/\/\s*/, ''))}</div>`;
       }
       const rendered = esc(trimmed).replace(/\{[^}]+\}/g, tok => renderManaPip(tok));
@@ -2557,7 +2661,16 @@
   const OFFICIAL_BRACKETS_DATA = {"brackets":[{"level":1,"code":"B1","name":"Exhibition","tagline":"Ultra-casual theme, flavor, and showcase decks","typicalWinTurn":"Turn 9+","gamePace":"Slow, expressive games prioritizing creative themes and stories over winning fast.","intentNote":"Shares the zero-Game-Changer card pool with Bracket 2; chosen intentionally when a deck is built around flavor, art, or quirky restrictions rather than precon-level synergy.","rules":{"maxGameChangers":0,"massLandDenialAllowed":false,"extraTurnsAllowed":"none","twoCardCombosAllowed":"none","nonlandTutors":"few"}},{"level":2,"code":"B2","name":"Core","tagline":"Modern Commander precon baseline & incremental gameplay","typicalWinTurn":"Turn 8–10+","gamePace":"Unoptimized, cohesive decks where games build steadily and wins are telegraphed.","intentNote":"Default home for modern Wizards Commander preconstructed decks (e.g., Limit Break, Veloci-Ramp-Tor, Explorers of the Deep, Blood Rites).","rules":{"maxGameChangers":0,"massLandDenialAllowed":false,"extraTurnsAllowed":"low_no_chaining","twoCardCombosAllowed":"none","nonlandTutors":"few"}},{"level":3,"code":"B3","name":"Upgraded","tagline":"Tuned casual decks powered up beyond precon level","typicalWinTurn":"Turn 6–8","gamePace":"Thoughtfully upgraded decks with strong synergy, tighter curves, and selective high-impact staples.","intentNote":"Allows 1–3 Game Changers and late-game 2-card combos (not reliably ending games before Turn 7), with no Mass Land Denial and no chaining extra turns.","rules":{"maxGameChangers":3,"massLandDenialAllowed":false,"extraTurnsAllowed":"low_no_chaining","twoCardCombosAllowed":"late_only","nonlandTutors":"unrestricted_transparent"}},{"level":4,"code":"B4","name":"Optimized","tagline":"High-power, no-holds-barred Commander","typicalWinTurn":"Turn 4–6","gamePace":"Lethal, highly efficient decks running fast mana, free interaction, early combos, and unrestricted Game Changers.","intentNote":"Triggered automatically by 4+ Game Changers, any Mass Land Denial, chaining/3+ Extra Turns, or early-game 2-card infinite combos.","rules":{"maxGameChangers":null,"massLandDenialAllowed":true,"extraTurnsAllowed":"unrestricted","twoCardCombosAllowed":"all","nonlandTutors":"unrestricted"}},{"level":5,"code":"B5","name":"cEDH","tagline":"Competitive Commander built for the tournament metagame","typicalWinTurn":"Turn 1–4","gamePace":"Maximum efficiency with zero compromises—every card choice is tuned around the competitive cEDH metagame.","intentNote":"Uses the same unrestricted card pool as Bracket 4, distinguished by explicit cEDH metagame intent (plus strong automated signals like 4+ Game Changers alongside cEDH fast mana and early 2-card wincon combos).","rules":{"maxGameChangers":null,"massLandDenialAllowed":true,"extraTurnsAllowed":"unrestricted","twoCardCombosAllowed":"all","nonlandTutors":"unrestricted"}}],"gameChangers":["Ad Nauseam","Ancient Tomb","Aura Shards","Bolas's Citadel","Braids, Cabal Minion","Chrome Mox","Crop Rotation","Cyclonic Rift","Demonic Consultation","Demonic Tutor","Displacer Kitten","Drannith Magistrate","Enlightened Tutor","Entomb","Farewell","Field of the Dead","Fierce Guardianship","Force of Will","Gaea's Cradle","Gamble","Gemstone Caverns","Gifts Ungiven","Glacial Chasm","Grand Arbiter Augustin IV","Grim Monolith","Griselbrand","Humility","Imperial Seal","Intuition","Jeska's Will","Lion's Eye Diamond","Mana Drain","Mana Vault","Mishra's Workshop","Mox Amber","Mox Diamond","Mox Opal","Mystical Tutor","Narset, Parter of Veils","Natural Order","Necropotence","Notion Thief","Opposition Agent","Orcish Bowmasters","Rhystic Study","Seedborn Muse","Serra's Sanctum","Smothering Tithe","Survival of the Fittest","Sylvan Primordial","Tainted Pact","Teferi's Protection","Tergrid, God of Fright // Tergrid's Lantern","Thassa's Oracle","The One Ring","The Tabernacle at Pendrell Vale","Underworld Breach","Vampiric Tutor","Worldly Tutor"],"massLandDenial":["Acid Rain","Apocalypse","Armageddon","Back to Basics","Blood Moon","Boil","Boiling Seas","Boom // Bust","Burning of Xinye","Cataclysm","Catastrophe","Choke","Cleansing","Contamination","Death Cloud","Decree of Annihilation","Destructive Force","Devastation","Dimensional Breach","Epicenter","Fall of the Thran","Flashfires","Global Ruin","Hall of Gemstone","Harbinger of the Seas","Hokori, Dust Drinker","Impending Disaster","Jokulhaups","Keldon Firebombers","Magus of the Moon","Natural Balance","Nether Void","Obliterate","Omen of Fire","Pox","Price of Glory","Ravages of War","Razia's Purification","Rising Waters","Ruination","Soulscour","Stasis","Static Orb","Sunder","Tectonic Break","Thoughts of Ruin","Tsunami","Vorinclex, Voice of Hunger","Wake of Destruction","Wildfire","Winter Moon","Winter Orb","Worldfire","Worldslayer"],"extraTurns":["Alchemist's Gambit","Alrund's Epiphany","Capture of Jingzhou","Chance for Glory","Expropriate","Final Fortune","Gonti's Aether Heart","H.M.S. Bounty, Unlikely Timeship","Ichormoon Gauntlet","Kang the Conqueror","Last Chance","Lighthouse Chronologist","Lost Isle Calling","Magistrate's Scepter","Magosi, the Waterveil","Medomai the Ageless","Mu Yanling","Nexus of Fate","Notorious Throng","Part the Waterveil","Plea for Power","Ral Zarek","Regenerations Restored","Rise of the Eldrazi","Sage of Hours","Savor the Moment","Search the City","Second Chance","Seedtime","Stitch in Time","Teferi, Master of Time","Teferi, Timebender","Temporal Extortion","Temporal Manipulation","Temporal Mastery","Temporal Trespass","The Legend of Kuruk // Avatar Kuruk","Time Sieve","Timestream Navigator","Twice Upon a Time // Unlikely Meeting","Ugin's Nexus","Ultimecia, Time Sorceress // Ultimecia, Omnipotent","Wanderwine Prophets","Warrior's Oath","Wormfang Manta"],"repeatableExtraTurns":["Beacon of Tomorrows","Expropriate","Gonti's Aether Heart","Lighthouse Chronologist","Magosi, the Waterveil","Medomai the Ageless","Nexus of Fate","Sage of Hours","Time Sieve","Time Stretch","Walk the Aeons"],"nonlandTutors":["Academy Rector","Arena Rector","Beseech the Mirror","Beseech the Queen","Birthing Pod","Bring to Light","Buried Alive","Burning-Rune Demon","Chord of Calling","Congregation at Dawn","Cruel Tutor","Dark Petition","Defense of the Heart","Demonic Consultation","Demonic Tutor","Diabolic Intent","Diabolic Tutor","Dimir House Guard","Dizzy Spell","Drift of Phantasms","Eladamri's Call","Eldritch Evolution","Enlightened Tutor","Entomb","Fabricate","Fauna Shaman","Fierce Empath","Fighter Class","Final Parting","Finale of Devastation","Gamble","Gifts Ungiven","Green Sun's Zenith","Grim Tutor","Hoarding Broodlord","Idyllic Tutor","Imperial Recruiter","Imperial Seal","Intuition","Invasion of Ikoria // Zilortha, Apex of Ikoria","Lim-Dûl's Vault","Long-Term Plans","Magda, Brazen Outlaw","Merchant Scroll","Moon-Blessed Cleric","Muddle the Mixture","Mystical Teachings","Mystical Tutor","Natural Order","Neoform","Open the Armory","Oswald Fiddlebender","Personal Tutor","Plea for Guidance","Profane Tutor","Pyre of Heroes","Ranger of Eos","Ranger-Captain of Eos","Razaketh, the Foulblooded","Recruiter of the Guard","Reshape","Rocco, Cabaretti Caterer","Rune-Scarred Demon","Scheming Symmetry","Shared Summons","Shred Memory","Sidisi, Undead Vizier","Solve the Equation","Spellseeker","Steelshaper's Gift","Sterling Grove","Stoneforge Mystic","Summoner's Pact","Survival of the Fittest","Sylvan Tutor","Tainted Pact","Tezzeret the Seeker","Tooth and Nail","Transmute Artifact","Treasure Mage","Tribute Mage","Trinket Mage","Trophy Mage","Unmarked Grave","Vampiric Tutor","Wargate","Waterlogged Teachings","Whir of Invention","Wishclaw Talisman","Worldly Tutor"],"cedhFastMana":["Ancient Tomb","Cabal Ritual","Chrome Mox","Dark Ritual","Elvish Spirit Guide","Gaea's Cradle","Gemstone Caverns","Grim Monolith","Jeska's Will","Lion's Eye Diamond","Lotus Petal","Mana Vault","Mishra's Workshop","Mox Amber","Mox Diamond","Mox Opal","Rite of Flame","Serra's Sanctum","Simian Spirit Guide"],"twoCardCombos":[{"cards":["Thassa's Oracle","Demonic Consultation"],"tier":"early","note":"Exile library and win on Thassa's Oracle ETB (3 mana)"},{"cards":["Thassa's Oracle","Tainted Pact"],"tier":"early","note":"Exile library and win on Thassa's Oracle ETB (4 mana)"},{"cards":["Underworld Breach","Lion's Eye Diamond"],"tier":"early","note":"Infinite storm/mana/escape engine (3 mana)"},{"cards":["Isochron Scepter","Dramatic Reversal"],"tier":"early","note":"Infinite untaps & mana with nonland mana rocks"},{"cards":["Heliod, Sun-Crowned","Walking Ballista"],"tier":"early","note":"Infinite lifelink damage loop"},{"cards":["Witherbloom Apprentice","Chain of Smog"],"tier":"early","note":"Infinite Magecraft life drain (4 mana)"},{"cards":["Dualcaster Mage","Twinflame"],"tier":"early","note":"Infinite hasty 2/2 tokens (5 mana)"},{"cards":["Dualcaster Mage","Heat Shimmer"],"tier":"early","note":"Infinite hasty 2/2 tokens (6 mana)"},{"cards":["Worldgorger Dragon","Animate Dead"],"tier":"early","note":"Infinite mana & ETB loop from graveyard"},{"cards":["Splinter Twin","Deceiver Exarch"],"tier":"early","note":"Infinite hasty 1/4 tokens as early as Turn 4"},{"cards":["Splinter Twin","Pestermite"],"tier":"early","note":"Infinite hasty 2/1 flying tokens as early as Turn 4"},{"cards":["Basalt Monolith","Kinnan, Bonder Prodigy"],"tier":"early","note":"Infinite colorless mana on Turn 2–3"},{"cards":["Devoted Druid","Swift Reconfiguration"],"tier":"early","note":"Infinite green mana (3 mana)"},{"cards":["Devoted Druid","Vizier of Remedies"],"tier":"early","note":"Infinite green mana (4 mana)"},{"cards":["Food Chain","Squee, the Immortal"],"tier":"early","note":"Infinite creature mana"},{"cards":["Food Chain","Eternal Scourge"],"tier":"early","note":"Infinite creature mana"},{"cards":["Food Chain","Misthollow Griffin"],"tier":"early","note":"Infinite creature mana"},{"cards":["Malcolm, Keen-Eyed Navigator","Glint-Horn Buccaneer"],"tier":"early","note":"Infinite combat damage & Treasure loop"},{"cards":["Najeela, the Blade-Blossom","Derevi, Empyrial Tactician"],"tier":"early","note":"Infinite combat steps"},{"cards":["Najeela, the Blade-Blossom","Druids' Repository"],"tier":"early","note":"Infinite combat steps"},{"cards":["Auriok Salvagers","Lion's Eye Diamond"],"tier":"early","note":"Bomberman — infinite colored mana"},{"cards":["Painter's Servant","Grindstone"],"tier":"early","note":"Mill an opponent's entire library"},{"cards":["Chatterfang, Squirrel General","Pitiless Plunderer"],"tier":"early","note":"Infinite Treasure/Squirrel death triggers & creature wipe"},{"cards":["Scurry Oak","Rosie Cotton of South Lane"],"tier":"early","note":"Infinite 1/1 Squirrels & +1/+1 counters"},{"cards":["Basking Broodscale","Rosie Cotton of South Lane"],"tier":"early","note":"Infinite colorless mana & +1/+1 counters"},{"cards":["Basking Broodscale","Sadistic Glee"],"tier":"early","note":"Infinite colorless mana & infinitely large creature"},{"cards":["Mindcrank","Duskmantle Guildmage"],"tier":"early","note":"Infinite mill & life loss loop"},{"cards":["Mindcrank","Bloodchief Ascension"],"tier":"early","note":"Infinite mill & life loss loop"},{"cards":["Siona, Captain of the Pyleas","Shielded by Faith"],"tier":"early","note":"Infinite 1/1 Human Soldier tokens"},{"cards":["Abdel Adrian, Gorion's Ward","Animate Dead"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Abdel Adrian, Gorion's Ward","Necromancy"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Abdel Adrian, Gorion's Ward","Dance of the Dead"],"tier":"late","note":"Infinite 1/1 Soldier tokens & ETB blinks from graveyard"},{"cards":["Sanguine Bond","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop (10 total mana)"},{"cards":["Vito, Thorn of the Dusk Rose","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop (8 total mana)"},{"cards":["Dina, Soul Steeper","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Marauding Blight-Priest","Exquisite Blood"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Bloodthirsty Conqueror","Vito, Thorn of the Dusk Rose"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Bloodthirsty Conqueror","Sanguine Bond"],"tier":"late","note":"Infinite life drain loop"},{"cards":["Kiki-Jiki, Mirror Breaker","Zealous Conscripts"],"tier":"late","note":"Infinite hasty 3/3 tokens (10 total mana)"},{"cards":["Kiki-Jiki, Mirror Breaker","Felidar Guardian"],"tier":"late","note":"Infinite hasty 1/4 tokens"},{"cards":["Kiki-Jiki, Mirror Breaker","Restoration Angel"],"tier":"late","note":"Infinite hasty 3/4 flying tokens"},{"cards":["Kiki-Jiki, Mirror Breaker","Combat Celebrant"],"tier":"late","note":"Infinite combat steps"},{"cards":["Niv-Mizzet, Parun","Curiosity"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Niv-Mizzet, Parun","Ophidian Eye"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Niv-Mizzet, the Firemind","Curiosity"],"tier":"late","note":"Draw library & deal damage equal to cards drawn"},{"cards":["Godo, Bandit Warlord","Helm of the Host"],"tier":"late","note":"Infinite combat steps (auto-tutored by Godo)"},{"cards":["Aurelia, the Warleader","Helm of the Host"],"tier":"late","note":"Infinite combat steps"},{"cards":["Tivit, Seller of Secrets","Time Sieve"],"tier":"late","note":"Infinite extra turns from 5 artifact tokens per combat"},{"cards":["Deadeye Navigator","Peregrine Drake"],"tier":"late","note":"Infinite mana & blinks"},{"cards":["Basalt Monolith","Rings of Brighthearth"],"tier":"late","note":"Infinite colorless mana"},{"cards":["Basalt Monolith","Forsaken Monument"],"tier":"late","note":"Infinite colorless mana"},{"cards":["Mikaeus, the Unhallowed","Triskelion"],"tier":"late","note":"Infinite undying damage loop"},{"cards":["Professor Onyx","Chain of Smog"],"tier":"late","note":"Infinite Magecraft life drain (8 total mana)"},{"cards":["Herd Baloth","Ivy Lane Denizen"],"tier":"late","note":"Infinite 4/4 Beast tokens"}]};
 
   function buildBracketSets() {
-    const toSet = arr => new Set((arr || []).map(normCardName));
+    const toSet = arr => {
+      const s = new Set();
+      (arr || []).forEach(name => {
+        const full = normCardName(name);
+        if (!full) return;
+        s.add(full);
+        if (full.includes('//')) s.add(full.split('//')[0].trim());
+      });
+      return s;
+    };
     return {
       gameChangers: toSet(OFFICIAL_BRACKETS_DATA.gameChangers),
       massLandDenial: toSet(OFFICIAL_BRACKETS_DATA.massLandDenial),
@@ -2585,21 +2698,24 @@
     const tutors = [];
     const cedhFastMana = [];
 
-    const matchName = (c, set) => {
-      const full = normCardName(c.name);
-      if (set.has(full)) return true;
-      if (full.includes('//')) {
-        const front = full.split('//')[0].trim();
-        if (set.has(front)) return true;
-      }
-      return false;
+    const candidateNames = c => {
+      const out = [];
+      const add = raw => {
+        const n = normCardName(raw);
+        if (!n) return;
+        out.push(n);
+        if (n.includes('//')) out.push(n.split('//')[0].trim());
+      };
+      add(c.name);
+      if (c.fullName) add(c.fullName);
+      return out;
     };
+
+    const matchName = (c, set) => candidateNames(c).some(n => set.has(n));
 
     main.forEach(c => {
       if (!c || !c.name) return;
-      const full = normCardName(c.name);
-      nameSet.add(full);
-      if (full.includes('//')) nameSet.add(full.split('//')[0].trim());
+      candidateNames(c).forEach(n => nameSet.add(n));
       if (matchName(c, sets.gameChangers)) gameChangers.push(c);
       if (matchName(c, sets.massLandDenial)) mld.push(c);
       if (matchName(c, sets.extraTurns)) extraTurns.push(c);
@@ -3284,9 +3400,10 @@
 
   function renderCardPreview(deck) {
     const box = document.getElementById('card-preview');
-    const card = deck.mainboard.find(c => c.id === state.selectedCardId)
+    const rawCard = deck.mainboard.find(c => c.id === state.selectedCardId)
       || deck.considering.find(c => c.id === state.selectedCardId)
       || deck.mainboard[0];
+    const card = rawCard ? hydrateOracle(rawCard) : null;
 
     if (!card) {
       box.innerHTML = `
@@ -3302,10 +3419,14 @@
     const inMain = deck.mainboard.some(c => c.id === card.id);
     const allowMulti = inMain && !card.isCommander && (card.isBasic || deck.format === 'standard60');
     const maxCopies = card.isBasic ? 99 : 4;
+    const hasBackArt = Boolean(card.backImgPath || card.backImgUrl);
+    const isFlipped = hasBackArt && state.previewFlippedCardId === card.id;
+    const previewImgSrc = getCardFaceImgUrl(card, isFlipped);
 
     box.innerHTML = `
       <div class="preview-card-wrap">
-        ${cardImageHTML(card, 'preview-card-img', true)}
+        <img class="preview-card-img" src="${previewImgSrc}" alt="${esc(card.name)}" loading="eager" decoding="async" data-fallback-name="${esc(card.name)}" data-fallback-cost="${esc(card.cost || '')}" data-fallback-type="${esc(card.typeLine || card.type || '')}" />
+        ${hasBackArt ? `<button type="button" class="btn btn-sm btn-flip-face" data-flip-preview="${esc(card.id)}" title="Flip card face">↻ ${isFlipped ? 'Front Face' : 'Flip Face'}</button>` : ''}
       </div>
       <div class="preview-header">
         <h3 class="preview-name">${esc(card.name)}</h3>
@@ -3515,7 +3636,7 @@
       return;
     }
     const next = h.library.shift();
-    next.drawnTurn = h.turn;
+    next.drawnTurn = h.turn || 1;
     h.cards.push(next);
     renderHand(deck);
   }
@@ -3539,9 +3660,16 @@
     renderHand(deck);
   }
 
+  function getDeckSimFingerprint(deck, stats) {
+    if (!deck) return '';
+    const s = stats || computeStats(deck);
+    return `${deck.id}:${deck.updatedAt || ''}:${s.total}:${s.lands}:${s.avgMV.toFixed(2)}`;
+  }
+
   function runSim1000Hands() {
     const deck = getActiveDeck();
     if (!deck) return;
+    const stats = computeStats(deck);
     const pool = [];
     for (const c of deck.mainboard) {
       if (c.isCommander) continue;
@@ -3573,23 +3701,30 @@
       }
       let lands7 = 0;
       let lands8 = 0;
-      let hasLowSpell = false;
+      let hasCmc0 = false;
+      let hasCmc1 = false;
+      let hasCmc2 = false;
       for (let i = 0; i < drawN; i++) {
         const card = arr[i];
         if (card.isLand) {
           if (i < 7) lands7 += 1;
           lands8 += 1;
-        } else if (card.cmc <= 2) {
-          hasLowSpell = true;
+        } else if (card.cmc <= 0) {
+          hasCmc0 = true;
+        } else if (card.cmc === 1) {
+          hasCmc1 = true;
+        } else if (card.cmc === 2) {
+          hasCmc2 = true;
         }
       }
       totalLands += lands7;
       if (lands7 >= 2 && lands7 <= 4) keepable += 1;
-      if (lands8 >= 1 && hasLowSpell) turn2Play += 1;
+      if (hasCmc0 || (lands8 >= 1 && hasCmc1) || (lands8 >= 2 && hasCmc2)) turn2Play += 1;
     }
 
     state.hand.simResult = {
       deckId: deck.id,
+      fingerprint: getDeckSimFingerprint(deck, stats),
       trials: TRIALS,
       keepPct: (keepable / TRIALS) * 100,
       t2Pct: (turn2Play / TRIALS) * 100,
@@ -3635,9 +3770,14 @@
     }
     h.cards.splice(idx, 1);
     h.manaAvailable = Math.max(0, h.manaAvailable - cost);
-    // Mana rocks (Sol Ring / Signets / Ramp artifacts) add to next-turn mana pool
-    if (card.type === 'Artifact' && (card.tags || []).includes('Ramp')) {
-      const rockMana = normCardName(card.name) === 'sol ring' ? 2 : 1;
+    // True mana rocks only (oracle explicitly produces mana via "Add {...")
+    const oracleText = String(card.oracle || '');
+    if (card.type === 'Artifact' && /\badd\s+\{/i.test(oracleText)) {
+      const rockMana = (/\badd\s+\{c\}\{c\}\{c\}/i.test(oracleText))
+        ? 3
+        : (/\badd\s+\{c\}\{c\}/i.test(oracleText) || normCardName(card.name) === 'sol ring' || normCardName(card.name) === 'mana vault')
+          ? 2
+          : 1;
       h.manaTotal += rockMana;
       h.manaAvailable += rockMana;
     }
@@ -3758,7 +3898,8 @@
 
     const simReadout = document.getElementById('sim-1000-readout');
     if (simReadout) {
-      if (h.simResult && h.simResult.deckId === deck.id) {
+      const curFp = getDeckSimFingerprint(deck, stats);
+      if (h.simResult && h.simResult.fingerprint === curFp) {
         simReadout.hidden = false;
         simReadout.innerHTML = `
           <span class="sim-stat">Keepable (2–4 Lands): ${h.simResult.keepPct.toFixed(1)}%</span>
@@ -3934,6 +4075,96 @@
     `;
   }
 
+  // ==================== MODAL A11Y (LIFO STACK, FOCUS TRAP & RESTORE) ====================
+  const MODAL_PRIORITY_IDS = ['mobile-card-sheet', 'auth-modal', 'history-modal', 'buy-modal', 'quick-add-modal'];
+  const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const modalStack = [];
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected || el.hidden) return false;
+    return el.offsetParent !== null || el.getClientRects().length > 0;
+  }
+
+  function getFocusableElements(container) {
+    if (!container) return [];
+    return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => isElementVisible(el));
+  }
+
+  function getTopOpenModal() {
+    for (let i = modalStack.length - 1; i >= 0; i--) {
+      const el = modalStack[i].el;
+      if (el && !el.hidden) return el;
+    }
+    for (const id of MODAL_PRIORITY_IDS) {
+      const el = document.getElementById(id);
+      if (el && !el.hidden) return el;
+    }
+    return null;
+  }
+
+  function hasOpenModal() {
+    return Boolean(getTopOpenModal());
+  }
+
+  function onModalOpen(modalEl, preferredFocusEl = null) {
+    if (!modalEl) return;
+    const active = document.activeElement;
+    const existingIdx = modalStack.findIndex(entry => entry.el === modalEl);
+    let opener = existingIdx !== -1 ? modalStack[existingIdx].opener : null;
+    if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
+    if (!opener && active && active !== document.body && !modalEl.contains(active)) {
+      opener = active;
+    }
+    modalStack.push({ el: modalEl, opener });
+
+    const focusTarget = () => {
+      if (modalEl.hidden) return;
+      if (preferredFocusEl && modalEl.contains(preferredFocusEl) && isElementVisible(preferredFocusEl)) {
+        preferredFocusEl.focus();
+        return;
+      }
+      if (modalEl.contains(document.activeElement)) return;
+      const focusables = getFocusableElements(modalEl);
+      if (focusables.length) focusables[0].focus();
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusTarget);
+    else setTimeout(focusTarget, 0);
+  }
+
+  function onModalClose(modalEl) {
+    if (!modalEl) return;
+    let opener = null;
+    const idx = modalStack.findIndex(entry => entry.el === modalEl);
+    if (idx !== -1) {
+      opener = modalStack[idx].opener;
+      modalStack.splice(idx, 1);
+    }
+    const remainingTop = getTopOpenModal();
+    if (remainingTop) {
+      if (opener && remainingTop.contains(opener) && isElementVisible(opener)) {
+        opener.focus();
+      } else if (!remainingTop.contains(document.activeElement)) {
+        const focusables = getFocusableElements(remainingTop);
+        if (focusables.length) focusables[0].focus();
+      }
+      return;
+    }
+    if (opener && isElementVisible(opener) && !opener.disabled) {
+      opener.focus();
+    }
+  }
+
+  const modalA11y = {
+    getTopOpenModal,
+    hasOpenModal,
+    onOpen: onModalOpen,
+    onClose: onModalClose
+  };
+
+  if (typeof window !== 'undefined') {
+    window.TopdeckModalA11y = modalA11y;
+  }
+
   // ==================== FULL SCRYFALL + ADD CARD MODAL (/) ====================
   function openQuickAdd(prefillQuery = '', activeChipName = 'All') {
     const deck = getActiveDeck();
@@ -3963,7 +4194,7 @@
 
     // Always query full Scryfall immediately on modal open (even when search input is empty!)
     runCardSearch(prefillQuery);
-    setTimeout(() => input.focus(), 10);
+    modalA11y.onOpen(modal, input);
   }
 
   function updateQuickAddChipsUI() {
@@ -3974,7 +4205,9 @@
 
   function closeQuickAdd() {
     hideHoverPopover();
-    document.getElementById('quick-add-modal').hidden = true;
+    const modal = document.getElementById('quick-add-modal');
+    modal.hidden = true;
+    modalA11y.onClose(modal);
   }
 
   function filterLocalCatalog(q, deck) {
@@ -4401,10 +4634,12 @@
     if (!deck) return;
     hideHoverPopover();
     state.buy.focusCardId = focusCardId;
-    document.getElementById('buy-modal').hidden = false;
+    const modal = document.getElementById('buy-modal');
+    modal.hidden = false;
     const zipInput = document.getElementById('buy-zip-input');
     zipInput.value = state.buy.zip || '';
     renderBuyModal();
+    modalA11y.onOpen(modal, zipInput);
     if (state.buy.zip && /^\d{5}$/.test(state.buy.zip) && !state.buy.location) {
       lookupZipStores(state.buy.zip);
     }
@@ -4412,7 +4647,9 @@
 
   function closeBuyModal() {
     hideHoverPopover();
-    document.getElementById('buy-modal').hidden = true;
+    const modal = document.getElementById('buy-modal');
+    modal.hidden = true;
+    modalA11y.onClose(modal);
   }
 
   async function fetchOverpassWithTimeout(query, timeoutMs = 5500) {
@@ -4447,11 +4684,6 @@
     }
 
     const reqId = ++state.buy.reqId;
-    state.buy.zip = zip;
-    try { localStorage.setItem(ZIP_STORAGE_KEY, zip); } catch (_) {}
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('topdeck:state-changed', { detail: { reason: 'zip' } }));
-    }
     document.getElementById('buy-zip-input').value = zip;
     state.buy.storesStatus = 'loading';
     state.buy.stores = [];
@@ -4471,6 +4703,18 @@
       const zJson = await zRes.json();
       if (reqId !== state.buy.reqId) return;
       const place = zJson.places && zJson.places[0];
+      if (!place) {
+        state.buy.location = null;
+        state.buy.storesStatus = 'error';
+        state.buy.storesNote = `ZIP code ${zip} was not found. Check the 5 digits and try again.`;
+        renderBuyStores();
+        return;
+      }
+      state.buy.zip = zip;
+      try { localStorage.setItem(ZIP_STORAGE_KEY, zip); } catch (_) {}
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('topdeck:state-changed', { detail: { reason: 'zip' } }));
+      }
       const lat = Number(place.latitude);
       const lon = Number(place.longitude);
       state.buy.location = {
@@ -4995,15 +5239,19 @@
     const uncommitted = countDiffChanges(getUncommittedDiff(deck));
     const latest = getLatestSnapshot(deck);
     state.history.selectedId = uncommitted > 0 ? '__live__' : (latest ? latest.id : null);
-    document.getElementById('history-modal').hidden = false;
+    const modal = document.getElementById('history-modal');
+    modal.hidden = false;
     const noteEl = document.getElementById('history-note-input');
     if (noteEl) noteEl.value = '';
     renderHistoryModal();
+    modalA11y.onOpen(modal, noteEl || document.getElementById('history-close'));
   }
 
   function closeHistoryModal() {
-    document.getElementById('history-modal').hidden = true;
+    const modal = document.getElementById('history-modal');
+    modal.hidden = true;
     hideHoverPopover();
+    modalA11y.onClose(modal);
   }
 
   function saveManualSnapshot() {
@@ -5303,6 +5551,16 @@
     if (!payload || !Array.isArray(payload.decks)) {
       throw new Error('Invalid Topdeck JSON backup: missing decks array.');
     }
+
+    const validRawDecks = payload.decks.filter(rawDeck =>
+      rawDeck && typeof rawDeck === 'object'
+      && typeof rawDeck.name === 'string' && rawDeck.name.trim().length > 0
+      && Array.isArray(rawDeck.mainboard)
+    );
+    if (!validRawDecks.length) {
+      throw new Error('Invalid Topdeck JSON backup: no valid decks found.');
+    }
+
     if (payload.cardCache && typeof payload.cardCache === 'object') {
       Object.entries(payload.cardCache).forEach(([k, v]) => {
         if (v && v.name) cardMetaCache[normCardName(k)] = clone(v);
@@ -5314,9 +5572,9 @@
     let updated = 0;
     let lastImportedId = null;
 
-    payload.decks.forEach(rawDeck => {
-      if (!rawDeck || !rawDeck.name) return;
+    validRawDecks.forEach(rawDeck => {
       const incoming = clone(rawDeck);
+      incoming.name = incoming.name.trim();
       incoming.isSample = false;
       incoming.isPrecon = false;
       if (!isUuid(incoming.id)) incoming.id = makeUuid();
@@ -5451,7 +5709,8 @@
     card: null,
     context: null, // 'deck' | 'add' | 'commander'
     qaIdx: null,
-    cmdrIdx: null
+    cmdrIdx: null,
+    flipped: false
   };
 
   function isMobileViewport() {
@@ -5466,10 +5725,12 @@
     sheetState.context = context;
     sheetState.qaIdx = context === 'add' ? listIdx : null;
     sheetState.cmdrIdx = context === 'commander' ? listIdx : null;
+    sheetState.flipped = false;
 
     const backdrop = document.getElementById('mobile-card-sheet');
     backdrop.hidden = false;
     renderMobileCardSheet();
+    modalA11y.onOpen(backdrop, document.getElementById('mobile-sheet-close'));
   }
 
   function closeMobileCardSheet() {
@@ -5477,8 +5738,12 @@
     sheetState.context = null;
     sheetState.qaIdx = null;
     sheetState.cmdrIdx = null;
+    sheetState.flipped = false;
     const backdrop = document.getElementById('mobile-card-sheet');
-    if (backdrop) backdrop.hidden = true;
+    if (backdrop) {
+      backdrop.hidden = true;
+      modalA11y.onClose(backdrop);
+    }
   }
 
   function stepMobileSheet(delta) {
@@ -5494,6 +5759,7 @@
       if (next < 0 || next >= list.length) return;
       sheetState.cmdrIdx = next;
       sheetState.card = hydrateOracle(list[next]);
+      sheetState.flipped = false;
       const targetPage = Math.floor(next / CMDR_PAGE_SIZE);
       if (targetPage !== state.startCmdrPage) {
         state.startCmdrPage = targetPage;
@@ -5507,6 +5773,7 @@
       if (next < 0 || next >= maxVis) return;
       sheetState.qaIdx = next;
       sheetState.card = hydrateOracle(state.qaResults[next]);
+      sheetState.flipped = false;
       renderMobileCardSheet();
     }
   }
@@ -5629,6 +5896,10 @@
       `;
     }
 
+    const hasBackArt = Boolean(card.backImgPath || card.backImgUrl);
+    const isFlipped = hasBackArt && sheetState.flipped;
+    const sheetImgSrc = getCardFaceImgUrl(card, isFlipped);
+
     body.innerHTML = `
       <div class="sheet-grabber-row">
         <span class="sheet-grabber" aria-hidden="true"></span>
@@ -5637,8 +5908,11 @@
       <div class="sheet-scroll">
         ${pagerHtml}
         <div class="sheet-top">
-          <div class="sheet-img-wrap">
-            ${cardImageHTML(card, 'card-img', true)}
+          <div class="sheet-img-col">
+            <div class="sheet-img-wrap">
+              <img class="card-img" src="${sheetImgSrc}" alt="${esc(card.name)}" loading="eager" decoding="async" data-fallback-name="${esc(card.name)}" data-fallback-cost="${esc(card.cost || '')}" data-fallback-type="${esc(card.typeLine || card.type || '')}" />
+            </div>
+            ${hasBackArt ? `<button type="button" class="btn btn-sm btn-flip-face sheet-flip-btn" data-sheet-flip="1" title="Flip card face">↻ ${isFlipped ? 'Front Face' : 'Flip Face'}</button>` : ''}
           </div>
           <div class="sheet-meta">
             <h3 class="sheet-title">${esc(card.name)}</h3>
@@ -5728,6 +6002,11 @@
     document.getElementById('mobile-card-sheet').addEventListener('click', e => {
       if (e.target.id === 'mobile-card-sheet' || e.target.closest('#mobile-sheet-close')) {
         closeMobileCardSheet();
+        return;
+      }
+      if (e.target.closest('[data-sheet-flip]')) {
+        sheetState.flipped = !sheetState.flipped;
+        renderMobileCardSheet();
         return;
       }
       const navBtn = e.target.closest('[data-sheet-nav]');
@@ -6052,8 +6331,8 @@
           const text = await file.text();
           const res = importAccountTransferPayload(text);
           showToast(`Imported ${res.imported} new & updated ${res.updated} deck(s) with history!`);
-        } catch (_) {
-          showToast('Could not import that JSON backup file.');
+        } catch (err) {
+          showToast(err && err.message ? err.message : 'Could not import that JSON backup file.');
         } finally {
           jsonFileInput.value = '';
         }
@@ -6160,6 +6439,15 @@
         else if (act.dataset.action === 'starter-ramp') addStarterRamp();
         return;
       }
+      const flipPrev = e.target.closest('[data-flip-preview]');
+      if (flipPrev) {
+        e.stopPropagation();
+        const cid = flipPrev.dataset.flipPreview;
+        state.previewFlippedCardId = state.previewFlippedCardId === cid ? null : cid;
+        const d = getActiveDeck();
+        if (d) renderCardPreview(d);
+        return;
+      }
       const buyCard = e.target.closest('[data-buy-card-id]');
       if (buyCard) { e.stopPropagation(); openBuyModal(buyCard.dataset.buyCardId); return; }
       const cut = e.target.closest('[data-cut-id]');
@@ -6174,6 +6462,9 @@
       if (roleBtn) { toggleRoleTag(roleBtn.dataset.roleCard, roleBtn.dataset.roleName); return; }
       const tile = e.target.closest('[data-card-id]');
       if (tile) {
+        if (state.selectedCardId !== tile.dataset.cardId) {
+          state.previewFlippedCardId = null;
+        }
         state.selectedCardId = tile.dataset.cardId;
         const d = getActiveDeck();
         if (d) {
@@ -6334,11 +6625,44 @@
       }
     });
 
-    // Keyboard Shortcuts
+    // Keyboard Shortcuts + Global Modal Focus Trap (Rule 8)
     document.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        const topModal = modalA11y.getTopOpenModal();
+        if (topModal) {
+          const focusables = getFocusableElements(topModal);
+          if (!focusables.length) {
+            e.preventDefault();
+            return;
+          }
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (!topModal.contains(document.activeElement)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+            return;
+          }
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+        }
+        return;
+      }
+
       const mobileSheet = document.getElementById('mobile-card-sheet');
       if (mobileSheet && !mobileSheet.hidden) {
         if (e.key === 'Escape') { e.preventDefault(); closeMobileCardSheet(); }
+        return;
+      }
+      const authModal = document.getElementById('auth-modal');
+      if (authModal && !authModal.hidden) {
         return;
       }
       const historyModal = document.getElementById('history-modal');
@@ -6352,13 +6676,16 @@
         return;
       }
       const modal = document.getElementById('quick-add-modal');
-      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      const activeEl = document.activeElement;
+      const typing = Boolean(activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName));
 
-      if (!modal.hidden) {
+      if (modal && !modal.hidden) {
+        const qaInput = document.getElementById('qa-input');
+        const inSelect = activeEl && activeEl.tagName === 'SELECT';
         if (e.key === 'Escape') { e.preventDefault(); closeQuickAdd(); }
-        else if (e.key === 'ArrowDown') { e.preventDefault(); const maxVis = Math.min(state.qaDisplayCount, state.qaResults.length); state.qaIdx = Math.min(Math.max(0, maxVis - 1), state.qaIdx + 1); renderQuickAdd(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); state.qaIdx = Math.max(0, state.qaIdx - 1); renderQuickAdd(); }
-        else if (e.key === 'Enter' && state.qaResults[state.qaIdx]) {
+        else if (e.key === 'ArrowDown' && !inSelect) { e.preventDefault(); const maxVis = Math.min(state.qaDisplayCount, state.qaResults.length); state.qaIdx = Math.min(Math.max(0, maxVis - 1), state.qaIdx + 1); renderQuickAdd(); }
+        else if (e.key === 'ArrowUp' && !inSelect) { e.preventDefault(); state.qaIdx = Math.max(0, state.qaIdx - 1); renderQuickAdd(); }
+        else if (e.key === 'Enter' && activeEl === qaInput && state.qaResults[state.qaIdx]) {
           e.preventDefault();
           let deck = getActiveDeck();
           const card = state.qaResults[state.qaIdx];
@@ -6381,6 +6708,8 @@
         }
         return;
       }
+
+      if (modalA11y.hasOpenModal()) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && getActiveDeck()) {
         e.preventDefault(); openQuickAdd(); return;

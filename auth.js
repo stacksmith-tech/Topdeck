@@ -890,11 +890,20 @@
     }
     modal.hidden = false;
     renderAuthModal();
+    if (window.TopdeckModalA11y && typeof window.TopdeckModalA11y.onOpen === 'function') {
+      const firstField = modal.querySelector('#auth-email-input, #auth-new-password-input, #auth-demo-code-input, #auth-forgot-email, #btn-start-demo-auth, #auth-close');
+      window.TopdeckModalA11y.onOpen(modal, firstField);
+    }
   }
 
   function closeAuthModal() {
     const modal = document.getElementById('auth-modal');
-    if (modal) modal.hidden = true;
+    if (modal) {
+      modal.hidden = true;
+      if (window.TopdeckModalA11y && typeof window.TopdeckModalA11y.onClose === 'function') {
+        window.TopdeckModalA11y.onClose(modal);
+      }
+    }
   }
 
   function renderAuthModal() {
@@ -1310,6 +1319,8 @@
     }
 
     document.addEventListener('keydown', e => {
+      const mobileSheet = document.getElementById('mobile-card-sheet');
+      if (mobileSheet && !mobileSheet.hidden) return;
       const m = document.getElementById('auth-modal');
       if (m && !m.hidden && e.key === 'Escape') {
         e.preventDefault();

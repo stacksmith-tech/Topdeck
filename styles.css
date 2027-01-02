@@ -2843,6 +2843,7 @@ body.cut-mode .row-cut-btn {
 }
 
 .preview-card-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 488 / 680;
   border-radius: 12px;
@@ -2850,6 +2851,36 @@ body.cut-mode .row-cut-btn {
   background: var(--surface-elev);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   margin-bottom: 14px;
+}
+
+.btn-flip-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f3f7ff;
+  background: rgba(13, 18, 28, 0.86);
+  border: 1px solid rgba(167, 192, 232, 0.35);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.btn-flip-face:hover {
+  background: rgba(24, 34, 52, 0.94);
+  border-color: rgba(196, 160, 96, 0.72);
+  color: #ffffff;
+}
+
+.preview-card-wrap .btn-flip-face {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 99px;
 }
 
 .preview-card-img {
@@ -4960,6 +4991,13 @@ body.cut-mode .row-cut-btn {
   align-items: start;
 }
 
+.sheet-img-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 118px;
+}
+
 .sheet-img-wrap {
   width: 118px;
   aspect-ratio: 488 / 680;
@@ -4967,6 +5005,14 @@ body.cut-mode .row-cut-btn {
   overflow: hidden;
   background: var(--surface-elev);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.sheet-flip-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12px;
 }
 
 .sheet-img-wrap img {
