@@ -213,6 +213,12 @@ kbd {
   background: rgba(126, 196, 248, 0.25);
 }
 
+/* UX #2: Hide redundant + New Deck & internal Sketch Notes toggle on Start Your Deck */
+body.mode-start #open-new-deck,
+body.mode-start .notes-toggle {
+  display: none !important;
+}
+
 .deck-sub {
   display: flex;
   align-items: center;
@@ -659,6 +665,45 @@ kbd {
   font-size: 12px;
   color: var(--text-3);
   font-style: italic;
+}
+
+/* UX #3: Compact 1-line zero-count Bracket summary bar */
+.bracket-zero-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(82, 209, 152, 0.26);
+  background: rgba(82, 209, 152, 0.06);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.bracket-zero-items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: #a7f3d0;
+  font-weight: 600;
+}
+
+.bracket-zero-toggle {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--aether);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.bracket-zero-toggle:hover {
+  text-decoration: underline;
 }
 
 /* Buttons */
@@ -1109,6 +1154,80 @@ body.notes-on .sketch-note {
 /* Mobile-only sticky Start Building CTA bar (hidden on Desktop > 640px) */
 .start-sticky-bar {
   display: none;
+}
+
+/* UX #2: Slim Above-the-Fold Official 100-Card Precon Quick-Launch Strip */
+.start-precon-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: linear-gradient(90deg, rgba(229, 192, 123, 0.1), rgba(19, 26, 39, 0.85));
+  border: 1px solid rgba(229, 192, 123, 0.3);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.start-precon-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.precon-strip-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.precon-strip-pills {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+}
+
+.precon-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.precon-quick-pill:hover {
+  border-color: var(--gold);
+  background: var(--surface-elev);
+  transform: translateY(-1px);
+}
+
+.pqp-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+
+.pqp-badge.b2 {
+  background: rgba(82, 209, 152, 0.16);
+  color: #52d198;
+}
+
+.pqp-badge.b3 {
+  background: rgba(126, 196, 248, 0.16);
+  color: #7ec4f8;
 }
 
 .cmdr-color-filters {
@@ -2340,23 +2459,23 @@ body.notes-on .sketch-note {
   outline: none;
   font-size: 12.5px;
   color: var(--text);
-  width: 112px;
+  width: 96px;
 }
 
 .filter-pills {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-wrap: nowrap;
 }
 
 .pill {
-  padding: 5px 8.5px;
+  padding: 4.5px 7.5px;
   border-radius: 99px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -2373,6 +2492,48 @@ body.notes-on .sketch-note {
   border-color: rgba(229, 192, 123, 0.45);
   color: var(--gold);
   font-weight: 600;
+}
+
+.pill.pill-considering {
+  border-color: rgba(229, 192, 123, 0.4);
+  background: rgba(229, 192, 123, 0.08);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.pill.pill-considering.active {
+  background: rgba(229, 192, 123, 0.22);
+  border-color: var(--gold);
+  color: #fff3d2;
+}
+
+/* UX #1: Considering Grid Card Actions (1-tap Add Back & Remove) */
+.considering-tile-actions {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(12, 17, 26, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+}
+
+.considering-tile-actions .btn {
+  padding: 4px 7px;
+  font-size: 11px;
+  min-height: 28px;
+}
+
+.considering-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .view-switch {
@@ -3050,16 +3211,112 @@ body.cut-mode .row-cut-btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
-  padding: 14px 18px;
-  margin-bottom: 20px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
 }
 
 .hand-actions {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-gold-soft {
+  background: rgba(229, 192, 123, 0.14);
+  border-color: rgba(229, 192, 123, 0.48);
+  color: var(--gold);
+}
+
+.btn-gold-soft:hover {
+  background: rgba(229, 192, 123, 0.24);
+  border-color: var(--gold);
+}
+
+.goldfish-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.goldfish-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.goldfish-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.goldfish-pill.turn {
+  background: rgba(126, 196, 248, 0.14);
+  border-color: rgba(126, 196, 248, 0.38);
+  color: #bae6fd;
+}
+
+.goldfish-pill.mana {
+  background: rgba(229, 192, 123, 0.14);
+  border-color: rgba(229, 192, 123, 0.42);
+  color: var(--gold);
+}
+
+.goldfish-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.goldfish-sim {
+  display: flex;
+  align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sim-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sim-stat {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--ok-bg);
+  border: 1px solid rgba(82, 209, 152, 0.34);
+  color: var(--ok);
+  white-space: nowrap;
+}
+
+.sim-stat.aether {
+  background: var(--aether-soft);
+  border-color: rgba(126, 196, 248, 0.34);
+  color: #bae6fd;
+}
+
+.sim-stat.muted {
+  background: var(--surface-elev);
+  border-color: var(--border);
+  color: var(--text-2);
 }
 
 .verdict-bar {
@@ -5044,6 +5301,12 @@ body.cut-mode .row-cut-btn {
     cursor: pointer;
   }
 
+  .start-sticky-preview:disabled {
+    cursor: default;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
   .start-sticky-thumb {
     width: 38px;
     height: 38px;
@@ -5156,12 +5419,7 @@ body.cut-mode .row-cut-btn {
   }
 
   .start-subtitle {
-    font-size: 12.5px;
-    line-height: 1.35;
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    display: none;
   }
 
   .start-top-actions {
@@ -5178,17 +5436,32 @@ body.cut-mode .row-cut-btn {
   }
 
   .fmt-btn {
-    min-height: 38px;
+    min-height: 44px;
     padding: 5px 8px;
     font-size: 12.5px;
   }
 
   .btn-upload-hero {
     width: auto;
-    min-height: 38px;
-    padding: 5px 10px;
+    min-height: 44px;
+    padding: 5px 11px;
     font-size: 12.5px;
     white-space: nowrap;
+  }
+
+  .start-precon-strip {
+    padding: 5px 9px;
+    gap: 7px;
+  }
+
+  .precon-strip-label {
+    font-size: 11px;
+  }
+
+  .precon-quick-pill {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 11.5px;
   }
 
   .start-commander-box {
@@ -5293,16 +5566,13 @@ body.cut-mode .row-cut-btn {
   }
 
   .playstyle-chip {
-    min-height: 32px;
-    padding: 4px 11px;
-    font-size: 12px;
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 12.5px;
   }
 
   .playstyle-tip {
-    font-size: 11.5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
   }
 
   .qa-need-pill {
@@ -5496,19 +5766,38 @@ body.cut-mode .row-cut-btn {
   .hand-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
   }
 
   .hand-actions .btn {
     min-height: 44px;
     padding: 6px 8px;
-    font-size: 13px;
+    font-size: 12.5px;
+  }
+
+  .goldfish-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .goldfish-hint {
+    display: none;
+  }
+
+  .goldfish-sim {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .hand-spread {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 8px;
+  }
+
+  .considering-tile-actions .btn {
+    min-height: 36px;
+    font-size: 12px;
   }
 
   /* Full-Height Native-Feel Sheet Modals (+ Add Card & Buy/Local) */

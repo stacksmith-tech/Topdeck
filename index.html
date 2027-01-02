@@ -99,9 +99,28 @@
               <button type="button" class="fmt-btn active" data-fmt="commander">Commander (100)</button>
               <button type="button" class="fmt-btn" data-fmt="standard60">60-Card</button>
             </div>
-            <button type="button" class="btn btn-upload-hero" id="btn-hero-upload-txt" title="Upload a .txt or .dec decklist (Moxfield, Archidekt, MTGO, Arena) — or drag &amp; drop anywhere on this page">
+            <button type="button" class="btn btn-upload-hero" id="btn-hero-upload-txt" title="Import a .txt or .dec decklist (Moxfield, Archidekt, MTGO, Arena) — or drag &amp; drop anywhere on this page">
               <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M10 2.75a.75.75 0 0 1 .53.22l4 4a.75.75 0 1 1-1.06 1.06l-2.72-2.72V13a.75.75 0 0 1-1.5 0V5.31L6.53 8.03a.75.75 0 1 1-1.06-1.06l4-4a.75.75 0 0 1 .53-.22ZM3.75 13.5a.75.75 0 0 1 .75.75v1c0 .69.56 1.25 1.25 1.25h8.5c.69 0 1.25-.56 1.25-1.25v-1a.75.75 0 0 1 1.5 0v1A2.75 2.75 0 0 1 14.25 18h-8.5A2.75 2.75 0 0 1 3 15.25v-1a.75.75 0 0 1 .75-.75Z"/></svg>
-              <span>Upload Deck (.txt)</span>
+              <span>Import .txt</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Above-the-Fold Quick-Launch Official 100-Card Precons Strip -->
+        <div class="start-precon-strip" id="start-precon-strip" role="region" aria-label="Try an Official 100-Card Precon">
+          <span class="precon-strip-label">Try an Official 100-Card Precon:</span>
+          <div class="precon-strip-pills">
+            <button type="button" class="precon-quick-pill" id="btn-open-limit-break" data-open-deck="precon-limit-break">
+              <span>Limit Break</span>
+              <span class="pqp-badge b2">B2</span>
+            </button>
+            <button type="button" class="precon-quick-pill" data-open-deck="precon-counter-blitz">
+              <span>Counter Blitz</span>
+              <span class="pqp-badge b3">B3</span>
+            </button>
+            <button type="button" class="precon-quick-pill" data-open-deck="precon-veloci-ramptor">
+              <span>Veloci-Ramp-Tor</span>
+              <span class="pqp-badge b2">B2</span>
             </button>
           </div>
         </div>
@@ -208,13 +227,9 @@
           </button>
         </div>
 
-        <!-- Secondary Shortcuts: Paste List, Load .txt & Featured Precons -->
+        <!-- Secondary Shortcuts: Paste List & Cut-Mode Sample -->
         <div class="start-secondary-row">
           <button type="button" class="link-btn" id="toggle-paste-box">Paste a Decklist</button>
-          <span class="dot">·</span>
-          <button type="button" class="link-btn" id="btn-start-load-txt">Load .txt File</button>
-          <span class="dot">·</span>
-          <button type="button" class="link-btn link-gold" id="btn-open-limit-break">Open Limit Break Precon (Cloud, 100)</button>
           <span class="dot">·</span>
           <button type="button" class="link-btn" id="btn-open-sample">Raffine Cut-Mode Sample (104)</button>
         </div>
@@ -313,6 +328,7 @@
           <button type="button" class="pill" data-filter="Ramp">Ramp</button>
           <button type="button" class="pill" data-filter="Removal">Removal</button>
           <button type="button" class="pill" data-filter="Draw">Draw</button>
+          <button type="button" class="pill pill-considering" id="filter-considering-pill" data-filter="considering" hidden>Considering (0)</button>
         </div>
 
         <div class="controls-right">
@@ -400,9 +416,24 @@
           <button type="button" class="btn btn-primary" id="btn-new-hand">New Hand</button>
           <button type="button" class="btn" id="btn-mulligan">Mulligan</button>
           <button type="button" class="btn" id="btn-draw">Draw Card</button>
+          <button type="button" class="btn btn-gold-soft" id="btn-next-turn" title="Advance turn, untap lands &amp; draw a card">Next Turn (+Draw &amp; Untap)</button>
         </div>
 
         <div class="verdict-bar" id="hand-verdict"></div>
+      </div>
+
+      <!-- Compact Turn 1–4 Goldfish & 1,000-Hand Monte Carlo Strip -->
+      <div class="goldfish-bar surface" id="goldfish-bar">
+        <div class="goldfish-live">
+          <span class="goldfish-pill turn" id="goldfish-turn-pill">Turn 1</span>
+          <span class="goldfish-pill" id="goldfish-lands-pill">Lands: 0</span>
+          <span class="goldfish-pill mana" id="goldfish-mana-pill">Mana: 0 / 0</span>
+          <span class="goldfish-hint" id="goldfish-hint">Click a land in hand to play it, or cast spells within your available mana.</span>
+        </div>
+        <div class="goldfish-sim">
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-sim-1000">Sim 1,000 Hands</button>
+          <div class="sim-readout" id="sim-1000-readout" hidden></div>
+        </div>
       </div>
 
       <div class="mull-bar" id="mull-bar" hidden>

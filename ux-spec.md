@@ -55,25 +55,26 @@ Topdeck opens directly onto a clean, full-page **Start Your Deck** screen (when 
 
 ```text
 Topdeck
-├── Default Landing: Start Your Deck (Full-Page)
-│   ├── Format Toggle: [Commander (100)*] [60-Card]
+├── Default Landing: Start Your Deck (Full-Page — hides redundant `+ New Deck` / `Sketch Notes` header controls)
+│   ├── Format Toggle: [Commander (100)*] [60-Card] + Consolidated [↑ Import .txt]
+│   ├── Above-the-Fold Quick-Launch Precon Strip: [Limit Break · B2] [Counter Blitz · B3] [Veloci-Ramp-Tor · B2]
 │   ├── All Commanders Carousel: Live Scryfall `is:commander` (~3,762) · Playstyle Chips · `‹` / `›` Paging · WUBRGC & Sort
-│   ├── Selected Commander Pill + Auto-Populated Deck Name + Primary [Start Building ->] CTA
-│   ├── Secondary Links: [Paste a Decklist] · [Load .txt File] · [Open Sample Deck (Raffine, 104 cards)]
-│   └── My Decks & Starter Decks Shelf (Saved Decks + `Load .txt File` + Filterable Real 100-Card Precons & Starters)
+│   ├── Synced Selected Commander Pill + Auto-Populated Deck Name + Primary [Start Building ->] CTA + [Paste a Decklist]
+│   └── My Decks & Starter Decks Shelf (Saved Decks + Filterable Real 100-Card Precons & Starters)
 └── Active Deck Workspace
     ├── Minimal Top Header
     │   ├── Deck Switcher + `+ New Deck` (Commander Art Thumbnail · Active Deck · Format & Color Pips)
     │   ├── 3 Primary View Tabs:  [1 Deck]  [2 Stats & Mana]  [3 Sample Hand]
     │   └── Right Controls:  [1 / 100 or 104 / 100]  [B2 · Core]  [Cut Mode]  [Sketch Notes]  [Sign In]
-    ├── View 1: Deck          — Quick Search/Add (`/` with `✨ Suggested` Synergy + Deck Gaps) · Filter Pills ·
-    │                           Guided Build Checklist (< target) · Toolbar (`Save Copy`, `History`, `Save .txt`,
-    │                           `Load .txt`, `Saved ✓`, `Buy / Local`) · Visual Card Grid / List · Considering · Preview
+    ├── View 1: Deck          — Quick Search/Add (`/` with `✨ Suggested` Synergy + Deck Gaps) · Filter Pills
+    │                           (incl. dynamic `Considering (N)`) · Guided Build Checklist (`✨ Quick-Fill`) ·
+    │                           Toolbar (`Save Copy`, `History`, `Save .txt`, `Load .txt`, `Saved ✓`, `Buy · $USD`) ·
+    │                           Visual Card Grid / List · Considering · Preview
     ├── View 2: Stats & Mana  — Mana Curve Bar Chart · WUBRG Pip vs Source Bars ·
     │                           3 Plain-English Live Hypergeometric Probability Cards ·
-    │                           Official Commander Brackets (1–5) Meter & Rule 0 Breakdown
+    │                           Official Commander Brackets (1–5) Meter (compact zero-count bar + expand toggle)
     ├── View 3: Sample Hand   — Large 7-Card Real-Image Spread · New Hand / Mulligan / Draw Card ·
-    │                           One-Line Keepability Verdict
+    │                           Turn 1–4 Goldfish Bar · `Sim 1,000 Hands` Monte Carlo Readout · Keepability Verdict
     └── Overlays: Buy & Local Game Stores · Deck History (`#history-modal`) · Account & Sync (`#auth-modal`)
 ```
 
@@ -89,7 +90,7 @@ Topdeck
 |                                            [104 / 100]  [Cut Mode: ON]  [Sketch Notes: OFF]       |
 +---------------------------------------------------------------------------------------------------+
 | [ / Search deck or add a card...                       ]   [Visual Grid*] [Compact List]          |
-| Filters: [All*] [Creatures] [Spells] [Lands]  |  [Ramp] [Removal] [Draw]                          |
+| Filters: [All*] [Creatures] [Spells] [Lands] | [Ramp] [Removal] [Draw] | [Considering (6)]  [Buy · $412] |
 +---------------------------------------------------------------------+-----------------------------+
 | VISUAL CARD GRID (72% width — Real Scryfall Card Images)            | CARD PREVIEW (28% width)    |
 |                                                                     |                             |
@@ -120,7 +121,7 @@ Topdeck
 **Key UX Decisions:**
 - **Visual Card Grid Default:** Cards render as clean MTG card images with subtle hover elevation (`scale(1.03)`). Switching to **Compact List** keeps the same filter and Cut Mode controls in a scannable single-column list.
 - **Frictionless Cut Mode (`104 → 100`):** Clicking `Cut Mode` (or pressing `C`) shows a crisp `×` badge on hover for every cuttable card (excluding the Commander). Clicking `×` moves the card into the collapsible **Considering** tray below the grid and updates the `104 / 100` pill immediately; clicking `+` in the tray restores it.
-- **Single-Row Unified Filters:** Combines basic card types (`Creatures`, `Spells`, `Lands`) and core roles (`Ramp`, `Removal`, `Draw`) in one calm pill bar so multi-role cards surface naturally without extra menus.
+- **Single-Row Unified Filters + First-Class `Considering (N)` & Live `Buy · $USD`:** Combines basic card types (`Creatures`, `Spells`, `Lands`), core roles (`Ramp`, `Removal`, `Draw`), and a dynamic **`Considering (N)`** pill (shown whenever `N > 0`) in one calm row. Selecting `Considering (N)` brings cut/maybeboard cards straight to the top of the grid/list with 1-tap **`+ Add Back`** and **`× Remove`** buttons (plus hover popovers / mobile preview sheet), eliminating long mobile scrolling to the bottom tray. The toolbar's **`Buy · $USD`** button surfaces live estimated deck cost (falling back to `Buy / Local` at `$0`) while keeping `.deck-controls` single-row at `1440×900`.
 - **Calm Card Preview Rail:** Displays the selected card's full high-resolution Scryfall image, type/MV line, simple clickable role tags, and a clear Cut/Restore action.
 - **Inline Quick Search / Add (`/`):** Focusing the search bar (or pressing `/`) filters the current deck and suggests matching cards from the catalog for one-click add to Mainboard or Considering.
 
@@ -174,13 +175,12 @@ Accessible via a compact, color-coded clickable pill in the workspace header/too
 | Why Bracket 2 (Core): Matches modern Commander precon power — 0 Game Changers, 0 Mass Land        |
 | Denial, 0 Extra Turns, 0 2-Card Infinite Combos. (Typical pace: Turn 8-10+)                       |
 +---------------------------------------------------------------------------------------------------+
-| Game Changers (59 official Scryfall list) | 0   | Limit: 0 (B1/B2) · 1-3 (B3) · 4+ (B4+)          |
-| Mass Land Denial (MLD)                    | 0   | Limit: 0 (B1-B3) · 1+ (B4+)                     |
-| Extra Turns                               | 0   | Limit: 0 (B1) · 1-2 no chaining (B2/B3) · 3+ B4 |
-| 2-Card Infinite Combos                    | 0   | Limit: 0 (B1/B2) · Late-game (B3) · Early (B4+) |
-| Nonland Tutors                            | 0   | Transparent count + card chips for Rule 0       |
+| ✓ 0 Game Changers · 0 MLD · 0 Extra Turns · 0 Combos · 0 Tutors                 [ Show all 5 ▾ ] |
+| (Any non-zero criteria stay expanded above with interactive card chips; toggle expands all 5.)    |
 +---------------------------------------------------------------------------------------------------+
 ```
+
+- **Compact Zero-Count Criteria Bar (Above-the-Fold Charts):** Keeps the 5-step Bracket Meter, **"Why Bracket X?"**, Intent toggle, and any **non-zero** criteria rows expanded, while collapsing zero-count criteria into a crisp single-line inline checklist (`✓ 0 Game Changers · 0 MLD · 0 Extra Turns · 0 Combos · 0 Tutors — Show all 5 ▾`) with a 1-click expand toggle so **Mana Curve** and **Color Balance** remain visible above the fold on Desktop `1440×900`.
 
 - **Live Official Calculation:** Evaluates the active Commander deck against the complete **59-card official Scryfall `is:gamechanger` list** plus curated Mass Land Denial, Extra Turns (including repeatable chaining enablers), 2-Card Infinite Combos (`early` vs `late`), and Nonland Tutor detectors. Cutting or adding any flagged card updates both the header pill and panel live, and every detected card renders as an interactive chip (Desktop `#card-hover-popover` / Mobile `#mobile-card-sheet`).
 - **Subjective Intent Toggle (`B1 Exhibition` / `Auto (B2–B4)` / `B5 cEDH`):** Reflects Wizards' intent-first rule that **Bracket 1** (theme-first) and **Bracket 5** (cEDH metagame) share card pools with B2 and B4 respectively—allowing players to declare `B1` (when B1 card limits are met) or `B5 cEDH`, while automatically surfacing an advisory cEDH signal when a Bracket 4 list packs 4+ Game Changers alongside cEDH fast mana and early 2-card wincon combos.
@@ -195,7 +195,9 @@ Accessible via a compact, color-coded clickable pill in the workspace header/too
 | [Art] Raffine, Scheming Seer (WUB · EDH)   [1 Deck] [2 Stats & Mana] [3 Sample Hand*]             |
 |                                            [104 / 100]  [Cut Mode]  [Sketch Notes: OFF]           |
 +---------------------------------------------------------------------------------------------------+
-| [ New Hand (R) ]   [ Mulligan (M) ]   [ Draw Card (Space) ]        Turn 1 · Mulligans: 0 · Lib 96 |
+| [ New Hand (R) ]  [ Mulligan (M) ]  [ Draw Card (Space) ]  [ Sim 1,000 Hands ]   Mull: 0 · Lib 96 |
+| GOLDFISH: Turn 1 · Lands Played: 0/1 · Mana Available: 0  [ Next Turn (+Draw & Untap) ]           |
+| SIM 1,000 HANDS: Keepable (2-4 lands): 74.2%  ·  Turn-2 Play: 81.5%  ·  Avg Lands: 2.68           |
 +---------------------------------------------------------------------------------------------------+
 | VERDICT: [ Keepable Hand ] — 3 lands (W, U, B covered) with Turn 1 and Turn 2 plays ready.        |
 +---------------------------------------------------------------------------------------------------+
@@ -220,6 +222,7 @@ Accessible via a compact, color-coded clickable pill in the workspace header/too
 **Key UX Decisions:**
 - **Big, Real-Art 7-Card Spread:** Displays actual full-size MTG card images drawn from the live decklist (excluding the Commander), making hands feel immediately readable like paper Magic.
 - **3 Simple Actions:** **New Hand (`R`)**, **Mulligan (`M`)** (London Mulligan with Commander's free first mulligan and simple click-to-bottom when required), and **Draw Card (`Space`)** to peek at Turns 1–4 draws.
+- **Turn 1–4 Goldfish Bar & `Sim 1,000 Hands` Monte Carlo Check:** Tracks `Turn`, `Lands Played` (1 land drop/turn), and `Available Mana`, with a **`Next Turn (+Draw & Untap)`** button so clicking lands/spells in hand lets you test real Turn 1–4 curve progression. A 1-click **`Sim 1,000 Hands`** button runs a fast client-side Monte Carlo simulation (`< 15ms`) reporting **Keepable % (2–4 lands)**, **Turn-2 Play %**, and **Avg Lands in Opener**.
 - **One-Line Keepability Verdict:** Summarizes land count, color access, and early-turn playability in plain English (`Snap Keep`, `Keepable Hand`, `Risky / Color-Light`, `Mulligan`).
 
 ---
@@ -230,13 +233,11 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
 
 ```text
 +---------------------------------------------------------------------------------------------------+
-| [T] TOPDECK                                           [Open Sample Deck (Raffine, 104 cards)]     |
+| [T] TOPDECK                                                                          [ Sign In ]    |
 +---------------------------------------------------------------------------------------------------+
-|                                                                                                   |
 |                                     START YOUR DECK                                               |
-|                   Pick a format and Commander to begin building from scratch.                     |
-|                                                                                                   |
-|                         Format:  [ Commander (100)* ]   [ 60-Card ]                               |
+|                   Format: [ Commander (100)* ] [ 60-Card ]   [ ↑ Import .txt ]                    |
+|   Try an Official 100-Card Precon: [ Limit Break · B2 ] [ Counter Blitz · B3 ] [ Veloci-Ramp-Tor ]|
 |                                                                                                   |
 |   CHOOSE YOUR COMMANDER                                      Page 1 · Showing 1-6 of 3,762        |
 |   Playstyle: [✨ Popular*] [⚔️ Equipment] [🦕 Big Creatures] [+1/+1 Counters] [💀 Graveyard] ...  |
@@ -245,11 +246,11 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
 |                                                                                                   |
 |   +---+ +----------+ +----------+ +----------+ +----------+ +----------+ +----------+ +---+       |
 |   | < | | [Art]    | | [Art]    | | [Art]    | | [Art]    | | [Art]    | | [Art]    | | > |       |
-|   |   | | *Raffine*| | Atraxa   | | Yuriko   | | Korvold  | | Lathril  | | Krenko   | |   |       |
+|   |   | | *#1 Card*| | Card 2   | | Card 3   | | Card 4   | | Card 5   | | Card 6   | |   |       |
 |   +---+ +----------+ +----------+ +----------+ +----------+ +----------+ +----------+ +---+       |
 |                                                                                                   |
-|   [Art] Raffine  ·  Deck Name: [ Raffine, Scheming Seer       ]   [  Start Building ->  ]         |
-|   Secondary:  [Paste a Decklist]  ·  [Open Sample Deck (Raffine, 104 cards)]                      |
+|   [Art] #1 Card  ·  Deck Name: [ Auto-Synced Name             ]   [  Start Building ->  ]         |
+|   Secondary:  [Paste a Decklist]                                                                  |
 +---------------------------------------------------------------------------------------------------+
                                             |
                                             v  (Opens Deck View at 1 / 100)
@@ -267,8 +268,8 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
    - Shown by default on first visit (when no active deck is open) and anytime the user clicks `+ New Deck` in the header.
    - **Format Toggle:** `Commander (100)` (default) or `60-Card`.
    - **Choose Your Commander (All Legal Commanders by Default):** Loads live Scryfall `is:commander f:commander order=edhrec` (~3,762 legal Commanders, with 6 embedded starter Commanders as instant-paint / offline fallback) in a 1-row 6-card shelf flanked by click-left (`‹`) / click-right (`›`) paging arrows, `W/U/B/R/G/C` color filters, and Sort (`Popular`, `Name A–Z`, `Mana Value ↑`), keeping the hero cleanly above the fold at `1440×900`.
-   - **Auto-Named Deck + Primary CTA:** Selecting a Commander automatically populates the editable Deck Name and highlights **`Start Building →`**.
-   - **Secondary Paths:** Subtle links for **`Paste a Decklist`** (`1 Sol Ring` format) and **`Open Sample Deck (Raffine, 104 cards)`** (which also stays accessible anytime via the header Deck Switcher).
+   - **Decluttered Start Chrome & Above-the-Fold Precon Strip:** Hides redundant `+ New Deck` and internal `Sketch Notes` toggles in the header while on `#view-start` (`body.mode-start`), consolidates duplicate `.txt` buttons into one clear **`↑ Import .txt`** trigger in the hero, and adds a slim single-row **"Try an Official 100-Card Precon"** quick-launch strip (*Limit Break · B2*, *Counter Blitz · B3*, *Veloci-Ramp-Tor · B2*) right above the fold while keeping all 6 Commander shelf cards above the fold on Desktop `1440×900` and high on iPhone 14.
+   - **Synced Default Commander Selection & Secondary Path:** Automatically syncs the default selected Commander and Deck Name to the #1 visible Commander once live Commanders load (unless the user already clicked another Commander), eliminating phantom off-screen pre-selection, alongside a subtle **`Paste a Decklist`** link (`1 Sol Ring` format).
 2. **Seamless Deck Switching & `localStorage` Persistence:**
    - Saved user decks, the active workspace, and the pre-built *Raffine, Scheming Seer* sample deck persist across refreshes via `localStorage`, with one-click switching between Start Screen, user decks, and sample deck from the single-row header.
 3. **Guided Build Checklist Bar (`1 / 100` → `100 / 100`):**
@@ -278,7 +279,7 @@ Opening Topdeck lands directly on a calm, full-page **Start Your Deck** experien
    - Clicking any checklist chip opens `+ Add Card` pre-filled with a working Scryfall search query for that role, automatically scoped to the Commander's color identity.
 4. **1-Click "Add Starter Lands" & Opt-In `✨ Quick-Fill Starter Core` (`< 15` cards):**
    - **Add Starter Lands:** Available on empty or low-land decks to populate balanced basic lands in the Commander's color identity (plus *Command Tower* for multicolor Commander, with embedded real `cards.scryfall.io` art for all 5 basics, *Command Tower*, *Sol Ring*, and *Arcane Signet*).
-   - **Opt-In `✨ Quick-Fill Starter Core` (`#btn-quick-fill-core`, shown on decks `< 15` cards):** Bridges the `1 / 100` blank-canvas cliff in one click so `Stats & Mana`, Official Brackets, and `Sample Hand` immediately become meaningful. Before filling, it ensures a `v1` baseline / safety snapshot exists in History so 1-click **History → Restore `v1`** reverts completely. For **Commander**, it adds balanced Starter Lands (up to 36 + *Command Tower*), color-legal Starter Ramp (*Sol Ring*, *Arcane Signet*), and ~10 live Scryfall Commander-synergy nonland staples via `detectCommanderThemes(commander)` (`order=edhrec`, strictly singleton, deduplicated by canonical ID, with graceful offline fallback to local lands + ramp). For **60-Card**, it adds 24 balanced lands + ~12 format staples respecting 4-copy limits.
+   - **Opt-In `✨ Quick-Fill Starter Core` (`#btn-quick-fill-core`, shown on decks `< 15` cards):** Bridges the `1 / 100` blank-canvas cliff in one click so `Stats & Mana`, Official Brackets, and `Sample Hand` immediately become meaningful. Before filling, it ensures a `v1` baseline / safety snapshot exists in History (so 1-click **History → Restore `v1`** reverts completely) and locks `targetDeckId` across async fetches so deck switches never cross-mutate. For **Commander**, it adds balanced Starter Lands (up to 36 + *Command Tower*), color-legal Starter Ramp (*Sol Ring*, *Arcane Signet*), and ~10 live Scryfall Commander-synergy nonland staples via `detectCommanderThemes(commander)` with `-is:gamechanger` (keeping starter shells cleanly Bracket 2) and strict `color_identity` validation. For **60-Card**, it adds 24 balanced lands + ~12 format staples respecting 4-copy limits (with a 5-color + colorless offline fallback).
 5. **Smart Suggestions When Picking (Commanders & Cards):**
    - **Commander Playstyle Suggestions (Start Your Deck):** A clean horizontal-scrollable row of Playstyle chips (`✨ Popular`, `⚔️ Equipment`, `🦕 Big Creatures`, `✨ +1/+1 Counters`, `💀 Graveyard`, `👑 Tokens`, `🧙 Spellslinger`, `🐉 Tribal`) queries live Scryfall (`is:commander f:commander ... order=edhrec`) for theme-matched Commanders—combining cleanly with WUBRGC color filters and search—alongside a concise 1-line playstyle tip.
    - **Dynamic `✨ Suggested` Synergy & Deck-Gap Tab (`+ Add Card /`):** Placed first in the `+ Add Card` filter bar, this engine inspects ANY active Commander's oracle text, type line, and color identity (`detectCommanderThemes`: Equipment/Voltron, Auras, +1/+1 Counters, Tokens, Graveyard/Reanimator, Artifacts, Enchantments, Spellslinger, Landfall, Lifegain, Sacrifice/Aristocrats, Blink/ETB, Discard/Connive, and Tribal subtypes like Dinosaurs, Merfolk, Vampires, Goblins, Elves, Dragons, Zombies, Angels, Wizards) and runs a live color-scoped Scryfall synergy query (`order=edhrec`). It also surfaces 1-tap **"Deck Needs:"** pills from the Build Checklist (e.g. `+ Needs Ramp (4/10)`) directly inside the Suggestions banner, with desktop Hover Popovers and mobile Tap-to-Preview sheets (`← Prev / Next →`) working seamlessly on every suggested card.
@@ -369,11 +370,11 @@ Adds real optional accounts, built-in email verification, and cross-device cloud
 
 - **Minimal Header Entry (`#btn-auth`):** A compact **`Sign In`** button in the top header (switching to a sleek user initial/avatar pill + live sync dot when signed in) keeps Desktop `1440×900` strictly single-row and iPhone `390×844` zero-overflow.
 - **Account Modal / Mobile Bottom Sheet (`#auth-modal`):** Centered sleek card on desktop and `92dvh` full-width bottom sheet on `≤ 640px` (`16px` inputs to prevent iOS Safari auto-zoom, `≥ 44px` tap targets) supporting:
-  - **Create Account (`signUp`) → Verify Your Email:** Enforces min 6-char password, passes `emailRedirectTo`, displays a dedicated **Verify Your Email** panel with **`Resend Verification Email`**, and automatically detects returning from the verification link via `onAuthStateChange`.
-  - **Log In (`signInWithPassword`) & Forgot Password (`resetPasswordForEmail`):** Inline error handling (offering 1-click Resend Verification for unconfirmed emails) plus password reset.
-  - **Signed-In Account Panel:** Displays verified email, cloud sync status, manual **`Sync Now`** trigger, and **`Sign Out`** back to local guest mode.
-- **Automatic Local → Cloud Transfer & Merge (`topdeck_decks` & `topdeck_preferences`):** On verified sign-in, reads `window.TopdeckAccountTransfer.exportPayload()` (all `schemaVersion: 2` decks + full `history` + `zip` + `owned`), stamps `ownerId: user.id` and `syncState: "synced"`, merges with cloud rows in `public.topdeck_decks` (newest `updatedAt` wins per `deck_id`), upserts decks and `public.topdeck_preferences` under strict `auth.uid() = user_id` Row Level Security, and runs debounced (~1.2s) background sync on future edits.
-- **Lazy SDK Loading & Local Demo Account Fallback:** Only dynamically loads `@supabase/supabase-js@2` when `supabase-config.js` has non-empty `url` and `anonKey` (0 console errors / 0 extra requests when unconfigured). When unconfigured, `#auth-modal` displays a clear setup banner pointing to `SUPABASE_SETUP.md` plus a **`Try Local Demo Account`** mode simulating Sign Up → 6-digit verification code → local deck transfer → signed-in Account Panel.
+  - **Create Account (`signUp`) → Verify Your Email:** Enforces min 6-char password, passes `emailRedirectTo`, displays a dedicated **Verify Your Email** panel with **`Resend Verification Email`**, and distinguishes `type=signup` from `type=recovery` callback URLs before showing confirmation toasts.
+  - **Log In (`signInWithPassword`), Forgot Password & Complete `PASSWORD_RECOVERY` Flow:** Inline error handling (offering 1-click Resend Verification for unconfirmed emails) plus `resetPasswordForEmail`. Returning from a recovery link triggers `onAuthStateChange('PASSWORD_RECOVERY')` and opens `#auth-modal` directly onto a dedicated **Set New Password** form (`#auth-recovery-form`, `16px` inputs, `≥ 44px` submit) calling `client.auth.updateUser({ password })` with clean URL cleanup.
+  - **Signed-In Account Panel & Strict Sign-Out Isolation:** Displays verified status derived strictly from `Boolean(user.email_confirmed_at || user.confirmed_at)`, cloud sync status, manual **`Sync Now`** trigger, and **`Sign Out`** — which clears cloud-owned decks (`ownerId === currentUserId`) from active guest `localStorage` (preserving only true guest decks with `ownerId === null`) so a second user on a shared browser can never claim another account's decks.
+- **Hardened Cloud Merge & Serialized Deletes (`topdeck_decks` & `topdeck_preferences`):** On verified sign-in (deduplicated across login + auth listener), exports local `schemaVersion: 2` decks and restricts auto-claim strictly to `ownerId === null || ownerId === user.id`. Persists local `topdeck_deleted_decks_v1` tombstones (`{ [deckId]: deletedAtISO }`) and awaits/serializes pending cloud `DELETE` calls *before* fetching remote rows so slow, failed, or cross-device deletes never resurrect deleted decks.
+- **Localhost Dev Guard, Pinned SDK & Demo Account Fallback:** Dynamically loads pinned `@supabase/supabase-js@2.49.4` only when configured AND on a non-local origin (staying in safe local/demo mode on `localhost`, `127.0.0.1`, `::1`, or `file:` unless `?supabase=live`, `localStorage.topdeck_force_live_supabase === '1'`, or a test mock `window.supabase` is present, while production deploys connect live). In demo/unconfigured mode, `#auth-modal` displays a clear setup banner pointing to `SUPABASE_SETUP.md` plus a **`Try Local Demo Account`** flow.
 
 ---
 

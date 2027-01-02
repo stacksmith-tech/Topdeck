@@ -1,26 +1,32 @@
 /* ==========================================================================
    Topdeck — Supabase Auth, Email Verification & Cloud Deck/History Sync
    --------------------------------------------------------------------------
-   - Lazy-loads @supabase/supabase-js@2 ONLY when supabase-config.js has a
-     non-empty url + anonKey (0 console errors & 0 network requests when blank).
-   - Matches supabase/schema.sql 1-to-1:
-       public.topdeck_decks(user_id, deck_id, name, format, schema_version, payload, updated_at)
-       public.topdeck_preferences(user_id, zip, owned, updated_at)
-   - Built directly on window.TopdeckAccountTransfer (schemaVersion: 2).
-   - Offers an honest Local Demo Account Preview when Supabase keys are blank.
+   - Lazy-loads pinned @supabase/supabase-js@2.49.4 ONLY when live Supabase
+     is enabled (production origin or explicit ?supabase=live / mock).
+   - Rule 1: Full PASSWORD_RECOVERY callback + Set New Password flow calling
+     client.auth.updateUser({ password }), never mislabeling recovery links.
+   - Rule 2: Serialized cloud DELETE queue + persisted tombstones
+     (topdeck_deleted_decks_v1) awaited BEFORE selecting remote rows.
+   - Rule 3: Strict sign-out account isolation (cloud-owned decks removed
+     from active guest storage), truthful verified flag, deduplicated sync.
+   - Rule 6: Localhost/dev guard isolates production Auth/DB on localhost.
    ========================================================================== */
 (function () {
   'use strict';
 
   const DEMO_STORAGE_KEY = 'topdeck_demo_auth_v1';
+  const DELETED_TOMBSTONES_KEY = 'topdeck_deleted_decks_v1';
+  const FORCE_LIVE_STORAGE_KEY = 'topdeck_force_live_supabase';
+  const SUPABASE_ESM_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
   const SYNC_DEBOUNCE_MS = 1200;
 
   const authState = {
     mode: 'guest',        // 'supabase' | 'demo' | 'guest'
     configured: false,
+    localhostGuarded: false,
     client: null,
-    user: null,           // { id, email, verified: true, isDemo: bool }
-    view: 'login',        // 'login' | 'signup' | 'forgot' | 'verify' | 'account'
+    user: null,           // { id, email, verified: bool, isDemo: bool }
+    view: 'login',        // 'login' | 'signup' | 'forgot' | 'verify' | 'recovery' | 'account'
     demoModeActive: false,
     pendingEmail: '',
     pendingPassword: '',
@@ -33,6 +39,8 @@
     unverifiedLoginEmail: '',
     syncTimer: null,
     syncing: false,
+    syncPromise: null,
+    lastSignInSyncAt: 0,
     initialized: false
   };
 
@@ -60,13 +68,71 @@
     const cfg = (typeof window !== 'undefined' && window.TOPDECK_SUPABASE_CONFIG) || {};
     return {
       url: String(cfg.url || '').trim(),
-      anonKey: String(cfg.anonKey || '').trim()
+      anonKey: String(cfg.anonKey || '').trim(),
+      allowLocalhostLive: Boolean(cfg.allowLocalhostLive)
     };
+  }
+
+  function isLocalDevOrigin() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const proto = String(window.location.protocol || '').toLowerCase();
+    const host = String(window.location.hostname || '').toLowerCase();
+    if (proto === 'file:') return true;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
+
+  function hasLiveOptIn() {
+    if (typeof window === 'undefined') return false;
+    if (window.supabase && typeof window.supabase.createClient === 'function') return true;
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      if (params.get('supabase') === 'live') return true;
+    } catch (_) {}
+    try {
+      if (localStorage.getItem(FORCE_LIVE_STORAGE_KEY) === '1') return true;
+    } catch (_) {}
+    return false;
   }
 
   function isSupabaseConfigured() {
     const cfg = getConfig();
-    return Boolean(cfg.url && cfg.anonKey);
+    if (!cfg.url || !cfg.anonKey) {
+      authState.localhostGuarded = false;
+      return false;
+    }
+    if (isLocalDevOrigin() && !cfg.allowLocalhostLive && !hasLiveOptIn()) {
+      authState.localhostGuarded = true;
+      return false;
+    }
+    authState.localhostGuarded = false;
+    return true;
+  }
+
+  function detectAuthCallbackType() {
+    try {
+      const hashStr = String(window.location.hash || '').replace(/^#/, '');
+      const searchStr = String(window.location.search || '').replace(/^\?/, '');
+      const hashParams = new URLSearchParams(hashStr);
+      const searchParams = new URLSearchParams(searchStr);
+      const type = (hashParams.get('type') || searchParams.get('type') || '').toLowerCase();
+      if (type === 'recovery') return 'recovery';
+      if (type === 'signup' || type === 'email' || type === 'magiclink') return 'signup';
+      if (hashParams.has('access_token') || searchParams.has('code')) return 'unknown';
+    } catch (_) {}
+    return null;
+  }
+
+  function cleanAuthCallbackUrl() {
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        const url = new URL(window.location.href);
+        ['code', 'type', 'token_hash', 'error', 'error_description'].forEach(k => url.searchParams.delete(k));
+        if (/access_token=|refresh_token=|type=recovery|type=signup/i.test(url.hash)) {
+          url.hash = '';
+        }
+        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+      }
+    } catch (_) {}
   }
 
   function toast(msg) {
@@ -75,6 +141,51 @@
     }
   }
 
+  // ==================== SOFT-DELETE TOMBSTONES (RULE 2) ====================
+  function loadTombstones() {
+    try {
+      const raw = localStorage.getItem(DELETED_TOMBSTONES_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveTombstones(map) {
+    try {
+      localStorage.setItem(DELETED_TOMBSTONES_KEY, JSON.stringify(map || {}));
+    } catch (_) {}
+  }
+
+  function recordDeckTombstone(deckId, ownerId, pendingCloudDelete) {
+    if (!deckId) return;
+    const map = loadTombstones();
+    map[deckId] = {
+      deletedAt: new Date().toISOString(),
+      ownerId: ownerId || null,
+      pendingCloudDelete: Boolean(pendingCloudDelete)
+    };
+    saveTombstones(map);
+  }
+
+  function clearStaleTombstonesForActiveDecks(localDecks) {
+    const map = loadTombstones();
+    let changed = false;
+    (localDecks || []).forEach(d => {
+      if (!d || !d.id || !map[d.id]) return;
+      const tombMs = Date.parse(map[d.id].deletedAt || '') || 0;
+      const deckMs = Date.parse(d.updatedAt || '') || 0;
+      if (deckMs > tombMs) {
+        delete map[d.id];
+        changed = true;
+      }
+    });
+    if (changed) saveTombstones(map);
+  }
+
+  // ==================== DEMO STORAGE ====================
   function loadDemoStorage() {
     try {
       const raw = localStorage.getItem(DEMO_STORAGE_KEY);
@@ -85,10 +196,11 @@
           authState.demoAccounts = parsed.accounts;
         }
         if (parsed.session && parsed.session.email && parsed.session.id) {
+          const acct = authState.demoAccounts[parsed.session.email];
           authState.user = {
             id: parsed.session.id,
             email: parsed.session.email,
-            verified: true,
+            verified: Boolean(acct ? acct.verified : parsed.session.verified),
             isDemo: true
           };
           authState.mode = 'demo';
@@ -104,7 +216,7 @@
       localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify({
         accounts: authState.demoAccounts,
         session: authState.user && authState.user.isDemo
-          ? { id: authState.user.id, email: authState.user.email }
+          ? { id: authState.user.id, email: authState.user.email, verified: Boolean(authState.user.verified) }
           : null,
         lastSyncedAt: authState.lastSyncedAt
       }));
@@ -137,11 +249,16 @@
     return `${Math.floor(h / 24)}d ago`;
   }
 
+  function deriveVerifiedFlag(sbUser) {
+    if (!sbUser) return false;
+    return Boolean(sbUser.email_confirmed_at || sbUser.confirmed_at);
+  }
+
   // ==================== LAZY SUPABASE CLIENT LOADER ====================
   async function ensureSupabaseClient() {
     if (authState.client) return authState.client;
+    if (!isSupabaseConfigured()) return null;
     const cfg = getConfig();
-    if (!cfg.url || !cfg.anonKey) return null;
 
     if (typeof window !== 'undefined' && window.supabase && typeof window.supabase.createClient === 'function') {
       authState.client = window.supabase.createClient(cfg.url, cfg.anonKey, {
@@ -150,25 +267,54 @@
       return authState.client;
     }
 
-    const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    const mod = await import(SUPABASE_ESM_URL);
     authState.client = mod.createClient(cfg.url, cfg.anonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
     return authState.client;
   }
 
-  // ==================== CLOUD SYNC ENGINE (SUPABASE) ====================
+  // ==================== CLOUD SYNC ENGINE (RULES 2 & 3) ====================
+  async function flushPendingCloudDeletes(userId) {
+    if (!authState.client || !userId) return { deleted: 0, failed: 0 };
+    const tombstones = loadTombstones();
+    const pendingEntries = Object.entries(tombstones).filter(([, t]) =>
+      t && t.pendingCloudDelete && (!t.ownerId || t.ownerId === userId)
+    );
+    let deleted = 0;
+    let failed = 0;
+
+    for (const [deckId, tomb] of pendingEntries) {
+      try {
+        const res = await authState.client
+          .from('topdeck_decks')
+          .delete()
+          .eq('user_id', userId)
+          .eq('deck_id', deckId);
+        if (res && res.error) {
+          failed += 1;
+        } else {
+          tombstones[deckId] = { ...tomb, pendingCloudDelete: false };
+          deleted += 1;
+        }
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    if (deleted > 0) saveTombstones(tombstones);
+    return { deleted, failed };
+  }
+
   async function syncWithSupabase(options = {}) {
     if (!authState.user) return { ok: false, reason: 'signed_out' };
 
-    // Demo preview mode: stamp ownership & simulate synced state locally
     if (authState.user.isDemo) {
       authState.syncStatus = 'syncing';
       renderAuthButton();
       renderAuthModal();
       const xfer = window.TopdeckAccountTransfer;
       const count = xfer && typeof xfer.stampOwnership === 'function'
-        ? xfer.stampOwnership(authState.user.id, 'synced')
+        ? xfer.stampOwnership(authState.user.id, 'synced', { onlyUnownedOrSelf: true })
         : 0;
       authState.syncStatus = 'synced';
       authState.lastSyncedAt = new Date().toISOString();
@@ -182,7 +328,9 @@
       return { ok: true, mode: 'demo', syncedDecks: count };
     }
 
-    if (!authState.client || authState.syncing) return { ok: false, reason: 'busy' };
+    if (!authState.client) return { ok: false, reason: 'no_client' };
+    if (authState.syncPromise) return authState.syncPromise;
+
     const xfer = window.TopdeckAccountTransfer;
     if (!xfer || typeof xfer.exportPayload !== 'function') return { ok: false, reason: 'no_transfer' };
 
@@ -191,74 +339,54 @@
     renderAuthButton();
     renderAuthModal();
 
-    try {
-      const userId = authState.user.id;
-      const localExport = xfer.exportPayload({ includeSamples: false });
-      const localDecks = Array.isArray(localExport.decks) ? localExport.decks : [];
-      const localPrefs = typeof xfer.getPreferences === 'function'
-        ? xfer.getPreferences()
-        : (localExport.preferences || { zip: '', owned: {} });
+    authState.syncPromise = (async () => {
+      try {
+        const userId = authState.user.id;
+        const localExport = xfer.exportPayload({ includeSamples: false });
+        const allLocalDecks = Array.isArray(localExport.decks) ? localExport.decks : [];
+        clearStaleTombstonesForActiveDecks(allLocalDecks);
 
-      // 1. Fetch remote decks from public.topdeck_decks
-      const decksRes = await authState.client
-        .from('topdeck_decks')
-        .select('deck_id, name, format, schema_version, payload, updated_at')
-        .eq('user_id', userId);
-      if (decksRes.error) throw decksRes.error;
-      const remoteRows = Array.isArray(decksRes.data) ? decksRes.data : [];
+        // Rule 3: Strictly isolate auto-claim to unowned guest decks or decks already owned by this user
+        const claimableLocalDecks = allLocalDecks.filter(d => d.ownerId === null || d.ownerId === undefined || d.ownerId === userId);
+        const localPrefs = typeof xfer.getPreferences === 'function'
+          ? xfer.getPreferences()
+          : (localExport.preferences || { zip: '', owned: {} });
 
-      // 2. Fetch remote preferences from public.topdeck_preferences
-      const prefsRes = await authState.client
-        .from('topdeck_preferences')
-        .select('zip, owned, updated_at')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (prefsRes.error) throw prefsRes.error;
-      const remotePrefs = prefsRes.data || null;
+        // Rule 2: Await all queued cloud DELETE operations BEFORE fetching remoteRows!
+        await flushPendingCloudDeletes(userId);
+        const tombstones = loadTombstones();
 
-      // 3. Merge decks: newest updatedAt wins per deck_id, preserving both local & cloud decks
-      const localById = new Map(localDecks.map(d => [d.id, d]));
-      const remoteById = new Map(remoteRows.map(r => [r.deck_id, r]));
-      const allIds = new Set([...localById.keys(), ...remoteById.keys()]);
+        // 1. Fetch remote decks from public.topdeck_decks
+        const decksRes = await authState.client
+          .from('topdeck_decks')
+          .select('deck_id, name, format, schema_version, payload, updated_at')
+          .eq('user_id', userId);
+        if (decksRes.error) throw decksRes.error;
+        const remoteRows = Array.isArray(decksRes.data) ? decksRes.data : [];
 
-      const toUpsert = [];
-      const toHydrateLocal = [];
+        // 2. Fetch remote preferences from public.topdeck_preferences
+        const prefsRes = await authState.client
+          .from('topdeck_preferences')
+          .select('zip, owned, updated_at')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (prefsRes.error) throw prefsRes.error;
+        const remotePrefs = prefsRes.data || null;
 
-      allIds.forEach(deckId => {
-        const loc = localById.get(deckId);
-        const rem = remoteById.get(deckId);
+        // 3. Merge decks: newest updatedAt wins per deck_id; NEVER resurrect tombstoned deletes
+        const localById = new Map(claimableLocalDecks.map(d => [d.id, d]));
+        const remoteById = new Map(remoteRows.map(r => [r.deck_id, r]));
+        const allIds = new Set([...localById.keys(), ...remoteById.keys()]);
 
-        if (loc && !rem) {
-          const stamped = { ...loc, ownerId: userId, syncState: 'synced' };
-          toUpsert.push({
-            user_id: userId,
-            deck_id: stamped.id,
-            name: stamped.name,
-            format: stamped.format || 'commander',
-            schema_version: stamped.schemaVersion || 2,
-            payload: stamped,
-            updated_at: stamped.updatedAt || new Date().toISOString()
-          });
-        } else if (rem && !loc) {
-          const remPayload = rem.payload && typeof rem.payload === 'object' ? { ...rem.payload } : null;
-          if (remPayload) {
-            remPayload.id = rem.deck_id;
-            remPayload.ownerId = userId;
-            remPayload.syncState = 'synced';
-            remPayload.updatedAt = rem.updated_at || remPayload.updatedAt || new Date().toISOString();
-            toHydrateLocal.push(remPayload);
-          }
-        } else if (loc && rem) {
-          const locMs = Date.parse(loc.updatedAt || '') || 0;
-          const remMs = Date.parse(rem.updated_at || rem.payload?.updatedAt || '') || 0;
-          if (remMs > locMs && rem.payload && typeof rem.payload === 'object') {
-            const remPayload = { ...rem.payload };
-            remPayload.id = rem.deck_id;
-            remPayload.ownerId = userId;
-            remPayload.syncState = 'synced';
-            remPayload.updatedAt = rem.updated_at || remPayload.updatedAt || new Date().toISOString();
-            toHydrateLocal.push(remPayload);
-          } else {
+        const toUpsert = [];
+        const toHydrateLocal = [];
+
+        allIds.forEach(deckId => {
+          const loc = localById.get(deckId);
+          const rem = remoteById.get(deckId);
+          const tomb = tombstones[deckId];
+
+          if (loc && !rem) {
             const stamped = { ...loc, ownerId: userId, syncState: 'synced' };
             toUpsert.push({
               user_id: userId,
@@ -269,93 +397,126 @@
               payload: stamped,
               updated_at: stamped.updatedAt || new Date().toISOString()
             });
+          } else if (rem && !loc) {
+            // Rule 2: Skip resurrecting if deleted locally (pending delete or tombstone >= remote updated_at)
+            const remMs = Date.parse(rem.updated_at || rem.payload?.updatedAt || '') || 0;
+            const tombMs = tomb ? (Date.parse(tomb.deletedAt || '') || 0) : 0;
+            if (tomb && (tomb.pendingCloudDelete || remMs <= tombMs)) {
+              return;
+            }
+            const remPayload = rem.payload && typeof rem.payload === 'object' ? { ...rem.payload } : null;
+            if (remPayload) {
+              remPayload.id = rem.deck_id;
+              remPayload.ownerId = userId;
+              remPayload.syncState = 'synced';
+              remPayload.updatedAt = rem.updated_at || remPayload.updatedAt || new Date().toISOString();
+              toHydrateLocal.push(remPayload);
+            }
+          } else if (loc && rem) {
+            const locMs = Date.parse(loc.updatedAt || '') || 0;
+            const remMs = Date.parse(rem.updated_at || rem.payload?.updatedAt || '') || 0;
+            if (remMs > locMs && rem.payload && typeof rem.payload === 'object') {
+              const remPayload = { ...rem.payload };
+              remPayload.id = rem.deck_id;
+              remPayload.ownerId = userId;
+              remPayload.syncState = 'synced';
+              remPayload.updatedAt = rem.updated_at || remPayload.updatedAt || new Date().toISOString();
+              toHydrateLocal.push(remPayload);
+            } else {
+              const stamped = { ...loc, ownerId: userId, syncState: 'synced' };
+              toUpsert.push({
+                user_id: userId,
+                deck_id: stamped.id,
+                name: stamped.name,
+                format: stamped.format || 'commander',
+                schema_version: stamped.schemaVersion || 2,
+                payload: stamped,
+                updated_at: stamped.updatedAt || new Date().toISOString()
+              });
+            }
           }
+        });
+
+        // 4. Upsert local/newer decks into public.topdeck_decks
+        if (toUpsert.length) {
+          const upRes = await authState.client
+            .from('topdeck_decks')
+            .upsert(toUpsert, { onConflict: 'user_id,deck_id' });
+          if (upRes.error) throw upRes.error;
         }
-      });
 
-      // 4. Upsert local/newer decks into public.topdeck_decks
-      if (toUpsert.length) {
-        const upRes = await authState.client
-          .from('topdeck_decks')
-          .upsert(toUpsert, { onConflict: 'user_id,deck_id' });
-        if (upRes.error) throw upRes.error;
+        // 5. Merge & upsert preferences into public.topdeck_preferences
+        const mergedZip = (localPrefs.zip && localPrefs.zip.trim()) || (remotePrefs && remotePrefs.zip) || '';
+        const mergedOwned = {};
+        const remOwned = (remotePrefs && remotePrefs.owned && typeof remotePrefs.owned === 'object') ? remotePrefs.owned : {};
+        const locOwned = (localPrefs.owned && typeof localPrefs.owned === 'object') ? localPrefs.owned : {};
+        const ownedDeckIds = new Set([...Object.keys(remOwned), ...Object.keys(locOwned)]);
+        ownedDeckIds.forEach(did => {
+          const a = Array.isArray(remOwned[did]) ? remOwned[did] : [];
+          const b = Array.isArray(locOwned[did]) ? locOwned[did] : [];
+          const combined = Array.from(new Set([...a, ...b]));
+          if (combined.length) mergedOwned[did] = combined;
+        });
+
+        const prefUpRes = await authState.client
+          .from('topdeck_preferences')
+          .upsert({
+            user_id: userId,
+            zip: mergedZip || null,
+            owned: mergedOwned,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'user_id' });
+        if (prefUpRes.error) throw prefUpRes.error;
+
+        // 6. Hydrate remote decks & preferences seamlessly into local UI
+        if (toHydrateLocal.length) {
+          xfer.importPayload({
+            schemaVersion: 2,
+            decks: toHydrateLocal,
+            preferences: { zip: mergedZip, owned: mergedOwned }
+          }, { silentSync: true, preserveActiveView: true });
+        } else if (typeof xfer.applyPreferences === 'function') {
+          xfer.applyPreferences({ zip: mergedZip, owned: mergedOwned }, { silentSync: true });
+        }
+
+        if (typeof xfer.stampOwnership === 'function') {
+          xfer.stampOwnership(userId, 'synced', { onlyUnownedOrSelf: true });
+        }
+
+        authState.syncStatus = 'synced';
+        authState.lastSyncedAt = new Date().toISOString();
+        authState.lastError = '';
+        if (!options.quiet) {
+          const total = toUpsert.length + toHydrateLocal.length;
+          toast(`Cloud synced ${total || claimableLocalDecks.length} deck${(total || claimableLocalDecks.length) === 1 ? '' : 's'} with Supabase.`);
+        }
+        return { ok: true, mode: 'supabase', uploaded: toUpsert.length, downloaded: toHydrateLocal.length };
+      } catch (err) {
+        authState.syncStatus = 'error';
+        authState.lastError = err && err.message ? err.message : 'Cloud sync failed.';
+        if (!options.quiet) toast(`Sync error: ${authState.lastError}`);
+        return { ok: false, error: authState.lastError };
+      } finally {
+        authState.syncing = false;
+        authState.syncPromise = null;
+        renderAuthButton();
+        renderAuthModal();
+        updateHistoryFooterBadge();
       }
+    })();
 
-      // 5. Merge & upsert preferences into public.topdeck_preferences
-      const mergedZip = (localPrefs.zip && localPrefs.zip.trim()) || (remotePrefs && remotePrefs.zip) || '';
-      const mergedOwned = {};
-      const remOwned = (remotePrefs && remotePrefs.owned && typeof remotePrefs.owned === 'object') ? remotePrefs.owned : {};
-      const locOwned = (localPrefs.owned && typeof localPrefs.owned === 'object') ? localPrefs.owned : {};
-      const ownedDeckIds = new Set([...Object.keys(remOwned), ...Object.keys(locOwned)]);
-      ownedDeckIds.forEach(did => {
-        const a = Array.isArray(remOwned[did]) ? remOwned[did] : [];
-        const b = Array.isArray(locOwned[did]) ? locOwned[did] : [];
-        const combined = Array.from(new Set([...a, ...b]));
-        if (combined.length) mergedOwned[did] = combined;
-      });
-
-      const prefUpRes = await authState.client
-        .from('topdeck_preferences')
-        .upsert({
-          user_id: userId,
-          zip: mergedZip || null,
-          owned: mergedOwned,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'user_id' });
-      if (prefUpRes.error) throw prefUpRes.error;
-
-      // 6. Hydrate remote decks & preferences seamlessly into local UI (without triggering sync loop)
-      if (toHydrateLocal.length) {
-        xfer.importPayload({
-          schemaVersion: 2,
-          decks: toHydrateLocal,
-          preferences: { zip: mergedZip, owned: mergedOwned }
-        }, { silentSync: true, preserveActiveView: true });
-      } else if (typeof xfer.applyPreferences === 'function') {
-        xfer.applyPreferences({ zip: mergedZip, owned: mergedOwned }, { silentSync: true });
-      }
-
-      if (typeof xfer.stampOwnership === 'function') {
-        xfer.stampOwnership(userId, 'synced');
-      }
-
-      authState.syncStatus = 'synced';
-      authState.lastSyncedAt = new Date().toISOString();
-      authState.lastError = '';
-      if (!options.quiet) {
-        const total = allIds.size;
-        toast(`Cloud synced ${total} deck${total === 1 ? '' : 's'} with Supabase.`);
-      }
-      return { ok: true, mode: 'supabase', uploaded: toUpsert.length, downloaded: toHydrateLocal.length };
-    } catch (err) {
-      authState.syncStatus = 'error';
-      authState.lastError = err && err.message ? err.message : 'Cloud sync failed.';
-      if (!options.quiet) toast(`Sync error: ${authState.lastError}`);
-      return { ok: false, error: authState.lastError };
-    } finally {
-      authState.syncing = false;
-      renderAuthButton();
-      renderAuthModal();
-      updateHistoryFooterBadge();
-    }
-  }
-
-  async function deleteDeckFromCloud(deckId) {
-    if (!deckId || !authState.user || authState.user.isDemo || !authState.client) return;
-    try {
-      await authState.client
-        .from('topdeck_decks')
-        .delete()
-        .eq('user_id', authState.user.id)
-        .eq('deck_id', deckId);
-    } catch (_) {}
+    return authState.syncPromise;
   }
 
   function scheduleBackgroundSync(detail = {}) {
-    if (!authState.user) return;
     if (detail && detail.deletedDeckId) {
-      deleteDeckFromCloud(detail.deletedDeckId);
+      recordDeckTombstone(
+        detail.deletedDeckId,
+        authState.user ? authState.user.id : null,
+        Boolean(authState.user && !authState.user.isDemo)
+      );
     }
+    if (!authState.user) return;
     clearTimeout(authState.syncTimer);
     authState.syncTimer = setTimeout(() => {
       syncWithSupabase({ quiet: true });
@@ -381,7 +542,6 @@
       return;
     }
 
-    // Local Demo Preview path (only when Supabase keys are blank)
     if (!authState.configured) {
       authState.demoModeActive = true;
       authState.pendingEmail = cleanEmail;
@@ -420,13 +580,14 @@
         authState.user = {
           id: data.user.id,
           email: data.user.email || cleanEmail,
-          verified: true,
+          verified: deriveVerifiedFlag(data.user),
           isDemo: false
         };
         authState.mode = 'supabase';
         authState.view = 'account';
         renderAuthButton();
         renderAuthModal();
+        authState.lastSignInSyncAt = Date.now();
         await syncWithSupabase({ quiet: false });
       }
     } catch (err) {
@@ -468,7 +629,7 @@
         renderAuthModal();
         return;
       }
-      authState.user = { id: acct.id, email: acct.email, verified: true, isDemo: true };
+      authState.user = { id: acct.id, email: acct.email, verified: Boolean(acct.verified), isDemo: true };
       authState.mode = 'demo';
       authState.view = 'account';
       await syncWithSupabase({ quiet: true });
@@ -495,7 +656,7 @@
         authState.user = {
           id: data.user.id,
           email: data.user.email || cleanEmail,
-          verified: true,
+          verified: deriveVerifiedFlag(data.user),
           isDemo: false
         };
         authState.mode = 'supabase';
@@ -503,7 +664,11 @@
         renderAuthButton();
         renderAuthModal();
         toast(`Signed in as ${authState.user.email}.`);
-        await syncWithSupabase({ quiet: false });
+        // Deduplicate against onAuthStateChange('SIGNED_IN') firing simultaneously
+        if (Date.now() - authState.lastSignInSyncAt > 1500) {
+          authState.lastSignInSyncAt = Date.now();
+          await syncWithSupabase({ quiet: false });
+        }
       }
     } catch (err) {
       authState.lastError = err && err.message ? err.message : 'Sign-in failed.';
@@ -593,7 +758,7 @@
         redirectTo: window.location.origin + window.location.pathname
       });
       if (error) throw error;
-      authState.notice = `Password reset email sent to ${cleanEmail}. Check your inbox.`;
+      authState.notice = `Password reset email sent to ${cleanEmail}. Click the link in your inbox to set a new password.`;
       renderAuthModal();
       toast(`Password reset link sent to ${cleanEmail}.`);
     } catch (err) {
@@ -602,10 +767,51 @@
     }
   }
 
+  async function handleUpdatePassword(newPassword, confirmPassword) {
+    const p1 = String(newPassword || '');
+    const p2 = String(confirmPassword || '');
+    authState.lastError = '';
+    authState.notice = '';
+
+    if (p1.length < 6) {
+      authState.lastError = 'New password must be at least 6 characters.';
+      renderAuthModal();
+      return;
+    }
+    if (p1 !== p2) {
+      authState.lastError = 'Passwords do not match.';
+      renderAuthModal();
+      return;
+    }
+
+    try {
+      if (authState.configured) {
+        const client = await ensureSupabaseClient();
+        const { error } = await client.auth.updateUser({ password: p1 });
+        if (error) throw error;
+      } else if (authState.user && authState.user.isDemo && authState.demoAccounts[authState.user.email]) {
+        authState.demoAccounts[authState.user.email].password = p1;
+        saveDemoStorage();
+      }
+      cleanAuthCallbackUrl();
+      authState.view = 'account';
+      authState.notice = 'Your password has been updated!';
+      renderAuthModal();
+      toast('Password updated successfully!');
+      if (authState.user && !authState.user.isDemo) {
+        await syncWithSupabase({ quiet: true });
+      }
+    } catch (err) {
+      authState.lastError = err && err.message ? err.message : 'Could not update password.';
+      renderAuthModal();
+    }
+  }
+
   async function handleSignOut() {
     clearTimeout(authState.syncTimer);
     authState.lastError = '';
     authState.notice = '';
+    const prevUserId = authState.user ? authState.user.id : null;
 
     if (authState.user && !authState.user.isDemo && authState.client) {
       try {
@@ -620,14 +826,15 @@
     authState.view = 'login';
     saveDemoStorage();
 
-    if (window.TopdeckAccountTransfer && typeof window.TopdeckAccountTransfer.stampOwnership === 'function') {
-      window.TopdeckAccountTransfer.stampOwnership(null, 'local');
+    // Rule 3: Strictly isolate signed-out account's cloud-owned decks from active guest storage
+    if (prevUserId && window.TopdeckAccountTransfer && typeof window.TopdeckAccountTransfer.isolateAccountOnSignOut === 'function') {
+      window.TopdeckAccountTransfer.isolateAccountOnSignOut(prevUserId);
     }
 
     renderAuthButton();
     renderAuthModal();
     updateHistoryFooterBadge();
-    toast('Signed out — continuing in local guest mode.');
+    toast('Signed out — cloud decks isolated from guest mode.');
   }
 
   // ==================== HEADER BUTTON & MODAL RENDERING ====================
@@ -672,10 +879,10 @@
     if (!modal) return;
     authState.lastError = '';
     authState.notice = '';
-    if (authState.user) {
-      authState.view = 'account';
-    } else if (initialView) {
+    if (initialView) {
       authState.view = initialView;
+    } else if (authState.user) {
+      authState.view = 'account';
     } else if (!authState.configured && !authState.demoModeActive) {
       authState.view = 'signup';
     } else {
@@ -703,7 +910,9 @@
 
     const unconfiguredBanner = !authState.configured ? `
       <div class="auth-banner warn">
-        <strong>Supabase not connected yet</strong> — add your free Project URL &amp; anon key in <code>supabase-config.js</code> (see <code>SUPABASE_SETUP.md</code>) for real email verification &amp; cross-device sync.
+        ${authState.localhostGuarded
+          ? `<strong>Local Dev Guard active</strong> — production Supabase is paused on <code>localhost</code> so local tests never touch live accounts. Add <code>?supabase=live</code> to connect live, or preview locally below.`
+          : `<strong>Supabase not connected yet</strong> — add your free Project URL &amp; anon key in <code>supabase-config.js</code> (see <code>SUPABASE_SETUP.md</code>) for real email verification &amp; cross-device sync.`}
         ${!authState.user && !authState.demoModeActive ? `
           <div style="margin-top:8px;">
             <button type="button" class="btn btn-sm btn-primary" id="btn-start-demo-auth">Try Local Demo Account</button>
@@ -726,6 +935,31 @@
     const noticeHtml = authState.notice ? `
       <div class="auth-banner ok">${esc(authState.notice)}</div>
     ` : '';
+
+    // ---- VIEW: PASSWORD RECOVERY (SET NEW PASSWORD — RULE 1) ----
+    if (authState.view === 'recovery') {
+      titleEl.textContent = 'Set New Password';
+      subEl.textContent = authState.user && authState.user.email
+        ? `Choose a new password for ${authState.user.email}`
+        : 'Enter a new password for your Topdeck account';
+
+      body.innerHTML = `
+        ${errorHtml}
+        ${noticeHtml}
+        <form class="auth-form" id="auth-recovery-form">
+          <label class="auth-field">
+            <span>New password (min 6 characters)</span>
+            <input type="password" id="auth-new-password-input" class="text-input" placeholder="New password" minlength="6" autocomplete="new-password" required />
+          </label>
+          <label class="auth-field">
+            <span>Confirm new password</span>
+            <input type="password" id="auth-confirm-password-input" class="text-input" placeholder="Repeat new password" minlength="6" autocomplete="new-password" required />
+          </label>
+          <button type="submit" class="btn btn-primary auth-submit-btn" id="btn-auth-recovery-submit">Update Password</button>
+        </form>
+      `;
+      return;
+    }
 
     // ---- VIEW: SIGNED-IN ACCOUNT PANEL ----
     if (authState.user) {
@@ -750,7 +984,7 @@
             <div class="auth-account-meta">
               <div class="auth-account-email">${esc(authState.user.email)}</div>
               <div class="auth-account-badges">
-                <span class="auth-pill verified">Email Verified ✓</span>
+                <span class="auth-pill ${authState.user.verified ? 'verified' : 'demo'}">${authState.user.verified ? 'Email Verified ✓' : 'Unverified'}</span>
                 <span class="auth-pill ${authState.user.isDemo ? 'demo' : 'cloud'}">${authState.user.isDemo ? 'Local Demo' : 'Supabase Cloud'}</span>
               </div>
             </div>
@@ -887,7 +1121,7 @@
         </div>
       ` : `
         <div class="auth-setup-note">
-          <strong>Your decks are already safe locally</strong> (${userDeckCount} saved deck${userDeckCount === 1 ? '' : 's'} on this browser). Connect a free Supabase project anytime via <code>SUPABASE_SETUP.md</code>, or click <strong>Try Local Demo Account</strong> above to preview the full sign-up &amp; email verification experience right now.
+          <strong>Your decks are already safe locally</strong> (${userDeckCount} saved deck${userDeckCount === 1 ? '' : 's'} on this browser). ${authState.localhostGuarded ? 'On your deployed domain, Supabase connects live automatically.' : 'Connect a free Supabase project anytime via <code>SUPABASE_SETUP.md</code>.'} Click <strong>Try Local Demo Account</strong> above to preview the full sign-up &amp; email verification flow right now.
         </div>
       `}
     `;
@@ -907,27 +1141,51 @@
       const client = await ensureSupabaseClient();
       if (!client) return;
 
-      const hadAuthHash = /access_token=|type=signup|code=/i.test(window.location.hash + window.location.search);
+      const callbackType = detectAuthCallbackType();
 
       client.auth.onAuthStateChange(async (event, session) => {
+        // Rule 1: Complete PASSWORD_RECOVERY callback loop cleanly
+        if (event === 'PASSWORD_RECOVERY' || (callbackType === 'recovery' && session && session.user && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION'))) {
+          if (session && session.user) {
+            authState.user = {
+              id: session.user.id,
+              email: session.user.email || '',
+              verified: deriveVerifiedFlag(session.user),
+              isDemo: false
+            };
+            authState.mode = 'supabase';
+          }
+          renderAuthButton();
+          updateHistoryFooterBadge();
+          openAuthModal('recovery');
+          return;
+        }
+
         if (session && session.user) {
           const wasSignedOut = !authState.user;
           authState.user = {
             id: session.user.id,
             email: session.user.email || '',
-            verified: Boolean(session.user.email_confirmed_at || session.user.confirmed_at || true),
+            verified: deriveVerifiedFlag(session.user),
             isDemo: false
           };
           authState.mode = 'supabase';
-          if (event === 'SIGNED_IN' && (hadAuthHash || authState.view === 'verify')) {
+
+          if (event === 'SIGNED_IN' && (callbackType === 'signup' || authState.view === 'verify')) {
+            cleanAuthCallbackUrl();
             toast(`Email verified! Signed in as ${authState.user.email}`);
             authState.view = 'account';
           }
           renderAuthButton();
           renderAuthModal();
           updateHistoryFooterBadge();
+
+          // Rule 3: Deduplicate post-login sync
           if (wasSignedOut || event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
-            await syncWithSupabase({ quiet: event === 'INITIAL_SESSION' });
+            if (Date.now() - authState.lastSignInSyncAt > 1500) {
+              authState.lastSignInSyncAt = Date.now();
+              await syncWithSupabase({ quiet: event === 'INITIAL_SESSION' });
+            }
           }
         } else if (event === 'SIGNED_OUT') {
           authState.user = null;
@@ -944,16 +1202,20 @@
         authState.user = {
           id: data.session.user.id,
           email: data.session.user.email || '',
-          verified: true,
+          verified: deriveVerifiedFlag(data.session.user),
           isDemo: false
         };
         authState.mode = 'supabase';
         renderAuthButton();
         updateHistoryFooterBadge();
-        await syncWithSupabase({ quiet: true });
+        if (callbackType === 'recovery') {
+          openAuthModal('recovery');
+        } else if (Date.now() - authState.lastSignInSyncAt > 1500) {
+          authState.lastSignInSyncAt = Date.now();
+          await syncWithSupabase({ quiet: true });
+        }
       }
     } catch (_) {
-      // Fail quietly so local mode always remains usable
       renderAuthButton();
       updateHistoryFooterBadge();
     }
@@ -1032,6 +1294,13 @@
           handleForgotPassword(email);
           return;
         }
+        if (e.target.id === 'auth-recovery-form') {
+          e.preventDefault();
+          const p1 = document.getElementById('auth-new-password-input')?.value || '';
+          const p2 = document.getElementById('auth-confirm-password-input')?.value || '';
+          handleUpdatePassword(p1, p2);
+          return;
+        }
         if (e.target.id === 'auth-verify-demo-form') {
           e.preventDefault();
           const code = document.getElementById('auth-demo-code-input')?.value || '';
@@ -1058,8 +1327,8 @@
       authState.initialized = true;
       bindAuthEvents();
     } else {
-      // Allow re-init cleanly in automated tests after injecting config/mock
       authState.client = null;
+      authState.lastSignInSyncAt = 0;
     }
     renderAuthButton();
     updateHistoryFooterBadge();
@@ -1074,11 +1343,15 @@
     signUp: handleSignUp,
     signIn: handleLogIn,
     resendVerification: handleResendVerification,
+    updatePassword: handleUpdatePassword,
     signOut: handleSignOut,
+    getTombstones: loadTombstones,
     getState: () => ({
       mode: authState.mode,
       configured: authState.configured,
+      localhostGuarded: authState.localhostGuarded,
       user: authState.user ? { ...authState.user } : null,
+      view: authState.view,
       syncStatus: authState.syncStatus,
       lastSyncedAt: authState.lastSyncedAt
     })

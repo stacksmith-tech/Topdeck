@@ -1063,8 +1063,10 @@
     startCmdrColors: new Set(),
     startCmdrPlaystyle: 'popular',
     startCmdrSort: 'edhrec',
+    startCmdrUserPicked: false,
     startFiltersOpen: false,
     quickFilling: false,
+    bracketShowAll: false,
     starterFilter: 'all', // 'all' | 'precons' | 'starters'
     startCmdrTimer: null,
     startCmdrReqId: 0,
@@ -1097,16 +1099,21 @@
     history: {
       selectedId: null
     },
-    // Sample Hand state
+    // Sample Hand & Goldfish state
     hand: {
       deckId: null,
       library: [],
       cards: [],
       played: [],
-      turn: 0,
+      turn: 1,
+      landsPlayed: 0,
+      landPlayedThisTurn: false,
+      manaTotal: 0,
+      manaAvailable: 0,
       mulligans: 0,
       pendingBottom: 0,
-      selectedBottom: new Set()
+      selectedBottom: new Set(),
+      simResult: null
     }
   };
 
@@ -1120,9 +1127,12 @@
 
   function persistState(options = {}) {
     const active = getActiveDeck();
-    if (active && !active.isSample && !options.preserveTimestamp) {
-      active.updatedAt = toIsoTime();
-      cacheDeckCards(active);
+    const targetDeck = options.targetDeckId
+      ? state.decks.find(d => d.id === options.targetDeckId)
+      : active;
+    if (targetDeck && !targetDeck.isSample && !options.preserveTimestamp) {
+      targetDeck.updatedAt = toIsoTime();
+      cacheDeckCards(targetDeck);
     }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -1688,12 +1698,14 @@
     }
 
     // Sync mobile sticky bottom CTA bar (#start-sticky-bar)
+    const stickyPreview = document.getElementById('start-sticky-preview');
     const stickyThumb = document.getElementById('start-sticky-thumb');
     const stickyLabel = document.getElementById('start-sticky-label');
     const stickyName = document.getElementById('start-sticky-name');
     const stickyBtn = document.getElementById('btn-start-building-sticky');
     if (stickyThumb && stickyLabel && stickyName && stickyBtn) {
       if (isCmdr && state.startCmdr) {
+        if (stickyPreview) stickyPreview.disabled = false;
         stickyThumb.hidden = false;
         stickyThumb.src = getCardImgUrl(state.startCmdr, 'art');
         stickyThumb.alt = state.startCmdr.name;
@@ -1701,6 +1713,8 @@
         stickyName.textContent = state.startCmdr.name;
         stickyBtn.textContent = 'Start Building →';
       } else {
+        // Rule 6: Disable preview button when no card is previewable (60-Card mode)
+        if (stickyPreview) stickyPreview.disabled = true;
         stickyThumb.hidden = true;
         stickyLabel.textContent = '60-Card Format';
         stickyName.textContent = (document.getElementById('start-deck-name')?.value || '').trim() || 'New 60-Card Deck';
@@ -1872,6 +1886,14 @@
       state.startCmdrNextPage = json.has_more ? json.next_page : null;
       state.startCmdrLiveLoaded = true;
       state.startCmdrLoading = false;
+      // UX #2: Sync default selected Commander to #1 visible Commander unless user already picked one
+      if (!state.startCmdrUserPicked && state.startCmdrResults.length > 0) {
+        state.startCmdr = clone(state.startCmdrResults[0]);
+        if (!state.startNameTouched && state.startFormat === 'commander') {
+          const nameInput = document.getElementById('start-deck-name');
+          if (nameInput) nameInput.value = state.startCmdr.name;
+        }
+      }
       if (statusEl) statusEl.textContent = `${state.startCmdrTotal.toLocaleString()}`;
       renderStartScreen();
     } catch (_) {
@@ -2185,11 +2207,23 @@
     if (!deck) return;
     if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
 
+    const targetDeckId = deck.id;
     const beforeStats = computeStats(deck);
     if (beforeStats.total >= 15) {
       showToast('Deck already has 15+ cards — use + Add Card to customize further.');
       return;
     }
+
+    const addAndMeasure = (targetDeck, card, qtyReq) => {
+      const key = normCardName(card.name);
+      const prevEntry = targetDeck.mainboard.find(c => normCardName(c.name) === key);
+      const prevQty = prevEntry ? (prevEntry.qty || 1) : 0;
+      const ok = addCardToDeck(targetDeck, card, qtyReq, true);
+      if (!ok) return 0;
+      const nextEntry = targetDeck.mainboard.find(c => normCardName(c.name) === key);
+      const nextQty = nextEntry ? (nextEntry.qty || 1) : 0;
+      return Math.max(0, nextQty - prevQty);
+    };
 
     state.quickFilling = true;
     const setFillBusy = busy => {
@@ -2217,8 +2251,9 @@
       let addedRamp = 0;
       let addedTheme = 0;
       let scryfallOnline = true;
+      const deckFormat = deck.format;
 
-      if (deck.format === 'commander') {
+      if (deckFormat === 'commander') {
         const cmdr = deck.mainboard.find(c => c.isCommander);
         const colors = (deck.colors && deck.colors.length)
           ? [...deck.colors]
@@ -2232,14 +2267,13 @@
         let remaining = Math.max(0, targetLands - beforeStats.lands);
         if (remaining > 0) {
           if (colors.length >= 2 && !deck.mainboard.some(c => normCardName(c.name) === 'command tower')) {
-            if (addCardToDeck(deck, COMMAND_TOWER_CARD, 1, true)) {
-              addedLands += 1;
-              remaining -= 1;
-            }
+            const d = addAndMeasure(deck, COMMAND_TOWER_CARD, 1);
+            addedLands += d;
+            remaining -= d;
           }
           if (remaining > 0) {
             if (colors.length === 0) {
-              if (addCardToDeck(deck, WASTES_BASIC_CARD, remaining, true)) addedLands += remaining;
+              addedLands += addAndMeasure(deck, WASTES_BASIC_CARD, remaining);
             } else {
               const perColor = Math.floor(remaining / colors.length);
               let extra = remaining % colors.length;
@@ -2247,42 +2281,54 @@
                 const basic = BASIC_LANDS[col];
                 const cnt = perColor + (extra > 0 ? 1 : 0);
                 if (extra > 0) extra -= 1;
-                if (basic && cnt > 0 && addCardToDeck(deck, basic, cnt, true)) addedLands += cnt;
+                if (basic && cnt > 0) addedLands += addAndMeasure(deck, basic, cnt);
               });
             }
           }
         }
 
         // 2. Starter Ramp (Sol Ring + Arcane Signet — colorless, always color-identity legal)
-        if (addCardToDeck(deck, SOL_RING_CARD, 1, true)) addedRamp += 1;
-        if (addCardToDeck(deck, ARCANE_SIGNET_CARD, 1, true)) addedRamp += 1;
+        addedRamp += addAndMeasure(deck, SOL_RING_CARD, 1);
+        addedRamp += addAndMeasure(deck, ARCANE_SIGNET_CARD, 1);
 
-        // 3. ~10 Live Scryfall Theme Staples matched to Commander themes & color identity
+        // 3. ~10 Live Scryfall Theme Staples — Rule 5: Bracket-safe (-is:gamechanger), Rule 4: color_identity validated
         const targetTheme = 10;
         const themeInfo = detectCommanderThemes(cmdr);
         const idClause = colors.length ? `id<=${colors.join('').toLowerCase()}` : 'id=c';
         const queries = [
-          `f:commander ${idClause} (${themeInfo.query}) -t:land -is:digital game:paper`,
-          `f:commander ${idClause} -t:land -is:digital game:paper`
+          `f:commander ${idClause} (${themeInfo.query}) -t:land -is:gamechanger -is:digital game:paper`,
+          `f:commander ${idClause} -t:land -is:gamechanger -is:digital game:paper`
         ];
+        const gcSet = getBracketSets().gameChangers;
 
         for (const q of queries) {
           if (addedTheme >= targetTheme) break;
           try {
             const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec&dir=asc&unique=cards`;
             const res = await fetch(url, { headers: { Accept: 'application/json' } });
+            // Rule 4: Re-lookup targetDeck after await and abort if deleted
+            const liveTarget = state.decks.find(d => d.id === targetDeckId);
+            if (!liveTarget) return;
+            deck = liveTarget;
             if (res.status === 404) continue;
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const json = await res.json();
+            const postTarget = state.decks.find(d => d.id === targetDeckId);
+            if (!postTarget) return;
+            deck = postTarget;
             for (const sc of (json.data || [])) {
               if (addedTheme >= targetTheme) break;
               const card = scryfallToCard(sc);
               if (!card || !card.name || card.type === 'Land') continue;
+              if (gcSet.has(normCardName(card.name))) continue;
               if (deck.mainboard.some(c => normCardName(c.name) === normCardName(card.name))) continue;
-              if (!(card.colors || []).every(col => colorSet.has(col))) continue;
-              if (addCardToDeck(deck, card, 1, true)) {
+              // Rule 4: Validate strictly against Scryfall's color_identity
+              const cardIdentity = Array.isArray(sc.color_identity) ? sc.color_identity : (card.colors || []);
+              if (!cardIdentity.every(col => colorSet.has(col))) continue;
+              const delta = addAndMeasure(deck, card, 1);
+              if (delta > 0) {
                 cacheCardMetadata(card);
-                addedTheme += 1;
+                addedTheme += delta;
               }
             }
           } catch (_) {
@@ -2302,7 +2348,7 @@
             const basic = BASIC_LANDS[col];
             const cnt = perColor + (extra > 0 ? 1 : 0);
             if (extra > 0) extra -= 1;
-            if (basic && cnt > 0 && addCardToDeck(deck, basic, cnt, true)) addedLands += cnt;
+            if (basic && cnt > 0) addedLands += addAndMeasure(deck, basic, cnt);
           });
         }
 
@@ -2311,46 +2357,74 @@
           const q = `(f:standard or f:pioneer) id<=${colors.join('').toLowerCase()} -t:land -is:digital game:paper`;
           const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec&dir=asc&unique=cards`;
           const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          const liveTarget = state.decks.find(d => d.id === targetDeckId);
+          if (!liveTarget) return;
+          deck = liveTarget;
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
+          const postTarget = state.decks.find(d => d.id === targetDeckId);
+          if (!postTarget) return;
+          deck = postTarget;
           for (const sc of (json.data || [])) {
             if (addedTheme >= targetStaples) break;
             const card = scryfallToCard(sc);
             if (!card || !card.name || card.type === 'Land') continue;
-            if (!(card.colors || []).every(col => colorSet.has(col))) continue;
-            const qty = Math.min(2, targetStaples - addedTheme);
-            if (addCardToDeck(deck, card, qty, true)) {
+            const cardIdentity = Array.isArray(sc.color_identity) ? sc.color_identity : (card.colors || []);
+            if (!cardIdentity.every(col => colorSet.has(col))) continue;
+            const qtyReq = Math.min(2, targetStaples - addedTheme);
+            const delta = addAndMeasure(deck, card, qtyReq);
+            if (delta > 0) {
               cacheCardMetadata(card);
-              addedTheme += qty;
+              addedTheme += delta;
             }
           }
         } catch (_) {
           scryfallOnline = false;
-          // Graceful local fallback for 60-card offline
-          for (const c of STARTER_IZZET_MAINBOARD) {
+          // Rule 5: 5-color + colorless complete offline 60-Card fallback pool
+          const offlinePool = [
+            ...STARTER_IZZET_MAINBOARD,
+            ...STARTER_KRENKO_MAINBOARD,
+            ...STARTER_LATHRIL_MAINBOARD,
+            ...SAMPLE_RAFFINE_MAINBOARD,
+            ...Object.values((typeof window !== 'undefined' && window.TOPDECK_STARTER_DB) || {})
+          ];
+          const seenOffline = new Set();
+          for (const c of offlinePool) {
             if (addedTheme >= targetStaples) break;
-            if (c.type === 'Land') continue;
-            if (!(c.colors || []).every(col => colorSet.has(col))) continue;
-            const qty = Math.min(2, targetStaples - addedTheme);
-            if (addCardToDeck(deck, c, qty, true)) addedTheme += qty;
+            if (!c || !c.name || c.type === 'Land' || c.isCommander) continue;
+            const k = normCardName(c.name);
+            if (seenOffline.has(k)) continue;
+            seenOffline.add(k);
+            const cardColors = Array.isArray(c.colors) && c.colors.length
+              ? c.colors
+              : Object.entries(countPips(c.cost)).filter(([, v]) => v > 0).map(([col]) => col);
+            if (!cardColors.every(col => colorSet.has(col))) continue;
+            const qtyReq = Math.min(2, targetStaples - addedTheme);
+            const delta = addAndMeasure(deck, c, qtyReq);
+            if (delta > 0) addedTheme += delta;
           }
         }
       }
 
-      normalizeDeckCards(deck);
-      persistState();
+      const finalTarget = state.decks.find(d => d.id === targetDeckId);
+      if (!finalTarget) return;
+      normalizeDeckCards(finalTarget);
+      // Rule 4: Only touch active-deck UI/hand/toast if user is still viewing targetDeckId
+      const stillActive = state.activeDeckId === targetDeckId;
+      persistState({ targetDeckId });
       renderAll();
-      dealHand(0);
-
-      const totalAdded = addedLands + addedRamp + addedTheme;
-      if (!scryfallOnline && addedTheme === 0) {
-        showToast(`Added ${addedLands} lands & ${addedRamp} ramp (offline — search online for theme staples).`);
-      } else {
-        const parts = [];
-        if (addedLands) parts.push(`${addedLands} lands`);
-        if (addedRamp) parts.push('ramp');
-        if (addedTheme) parts.push(`${addedTheme} ${deck.format === 'commander' ? 'theme staples' : 'staples'}`);
-        showToast(`Added ${totalAdded} starter cards (${parts.join(', ')}) — revert anytime in History.`);
+      if (stillActive) {
+        dealHand(0);
+        const totalAdded = addedLands + addedRamp + addedTheme;
+        if (!scryfallOnline && addedTheme === 0) {
+          showToast(`Added ${addedLands} lands & ${addedRamp} ramp (offline — search online for theme staples).`);
+        } else {
+          const parts = [];
+          if (addedLands) parts.push(`${addedLands} lands`);
+          if (addedRamp) parts.push('ramp');
+          if (addedTheme) parts.push(`${addedTheme} ${finalTarget.format === 'commander' ? 'theme staples' : 'staples'}`);
+          showToast(`Added ${totalAdded} starter cards (${parts.join(', ')}) — revert anytime in History.`);
+        }
       }
     } finally {
       state.quickFilling = false;
@@ -2434,6 +2508,20 @@
     persistState();
     renderAll();
     showToast(`Added ${card.name} to deck.`);
+  }
+
+  function removeFromConsidering(cardId) {
+    let deck = getActiveDeck();
+    if (!deck) return;
+    if (deck.isSample && deck.id !== 'sample-raffine') deck = ensureEditableDeckCopy();
+    const idx = deck.considering.findIndex(c => c.id === cardId || canonicalCardId(c.name) === cardId);
+    if (idx === -1) return;
+    const card = deck.considering[idx];
+    pushUndo();
+    deck.considering.splice(idx, 1);
+    persistState();
+    renderAll();
+    showToast(`Removed ${card.name} from Considering.`);
   }
 
   function toggleRoleTag(cardId, role) {
@@ -2746,47 +2834,93 @@
         <div class="bracket-intent-foot">Per official Wizards rules, Bracket 1 (Exhibition) and Bracket 5 (cEDH) share card pools with Brackets 2 and 4 and reflect deck-building intent.</div>
       </div>
 
-      <div class="bracket-metrics">
-        <div class="bracket-metric-row">
-          <div class="bracket-metric-left">
-            <div class="bracket-metric-title">Game Changers <span class="bracket-metric-count ${gcCls}">${info.gameChangers.length}</span></div>
-            <div class="bracket-metric-rule">0 = B1/B2 · 1–3 = B3 · 4+ = B4+ (59 official cards)</div>
-          </div>
-          <div class="bracket-chips-wrap">${chipHtml(info.gameChangers, 'gc')}</div>
-        </div>
+      ${(() => {
+        const metrics = [
+          {
+            key: 'gc',
+            label: 'Game Changers',
+            shortZero: '0 Game Changers',
+            count: info.gameChangers.length,
+            cls: gcCls,
+            rule: '0 = B1/B2 · 1–3 = B3 · 4+ = B4+ (59 official cards)',
+            body: chipHtml(info.gameChangers, 'gc')
+          },
+          {
+            key: 'mld',
+            label: 'Mass Land Denial',
+            shortZero: '0 MLD',
+            count: info.mld.length,
+            cls: mldCls,
+            rule: '0 = B1–B3 · 1+ = B4+',
+            body: chipHtml(info.mld, 'mld')
+          },
+          {
+            key: 'et',
+            label: 'Extra Turns',
+            shortZero: '0 Extra Turns',
+            count: etAll.length,
+            cls: etCls,
+            rule: '0 = B1 · 1–2 no chaining = B2/B3 · 3+ or repeatable = B4+',
+            body: chipHtml(etAll, info.repeatableExtraTurns.length ? 'gc' : '')
+          },
+          {
+            key: 'combo',
+            label: '2-Card Infinite Combos',
+            shortZero: '0 Combos',
+            count: info.combos.length,
+            cls: comboCls,
+            rule: '0 = B1/B2 · Late-game = B3 · Early-game = B4+',
+            body: combosHtml
+          },
+          {
+            key: 'tutors',
+            label: 'Nonland Tutors',
+            shortZero: '0 Tutors',
+            count: info.tutors.length,
+            cls: '',
+            rule: 'Tracked transparently for Rule 0 (land ramp excluded)',
+            body: chipHtml(info.tutors)
+          }
+        ];
 
-        <div class="bracket-metric-row">
-          <div class="bracket-metric-left">
-            <div class="bracket-metric-title">Mass Land Denial <span class="bracket-metric-count ${mldCls}">${info.mld.length}</span></div>
-            <div class="bracket-metric-rule">0 = B1–B3 · 1+ = B4+</div>
+        const renderRow = m => `
+          <div class="bracket-metric-row">
+            <div class="bracket-metric-left">
+              <div class="bracket-metric-title">${esc(m.label)} <span class="bracket-metric-count ${m.cls}">${m.count}</span></div>
+              <div class="bracket-metric-rule">${esc(m.rule)}</div>
+            </div>
+            <div class="bracket-chips-wrap">${m.body}</div>
           </div>
-          <div class="bracket-chips-wrap">${chipHtml(info.mld, 'mld')}</div>
-        </div>
+        `;
 
-        <div class="bracket-metric-row">
-          <div class="bracket-metric-left">
-            <div class="bracket-metric-title">Extra Turns <span class="bracket-metric-count ${etCls}">${etAll.length}</span></div>
-            <div class="bracket-metric-rule">0 = B1 · 1–2 no chaining = B2/B3 · 3+ or repeatable = B4+</div>
-          </div>
-          <div class="bracket-chips-wrap">${chipHtml(etAll, info.repeatableExtraTurns.length ? 'gc' : '')}</div>
-        </div>
+        const nonZero = metrics.filter(m => m.count > 0);
+        const zeroList = metrics.filter(m => m.count === 0);
 
-        <div class="bracket-metric-row">
-          <div class="bracket-metric-left">
-            <div class="bracket-metric-title">2-Card Infinite Combos <span class="bracket-metric-count ${comboCls}">${info.combos.length}</span></div>
-            <div class="bracket-metric-rule">0 = B1/B2 · Late-game = B3 · Early-game = B4+</div>
-          </div>
-          <div class="bracket-chips-wrap">${combosHtml}</div>
-        </div>
+        if (state.bracketShowAll || zeroList.length === 0) {
+          return `
+            <div class="bracket-metrics">
+              ${metrics.map(renderRow).join('')}
+              ${zeroList.length > 0 ? `
+                <div style="display:flex;justify-content:flex-end;">
+                  <button type="button" class="bracket-zero-toggle" data-bracket-toggle-zeros="1">Hide empty criteria ▴</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }
 
-        <div class="bracket-metric-row">
-          <div class="bracket-metric-left">
-            <div class="bracket-metric-title">Nonland Tutors <span class="bracket-metric-count">${info.tutors.length}</span></div>
-            <div class="bracket-metric-rule">Tracked transparently for Rule 0 (land ramp excluded)</div>
+        return `
+          <div class="bracket-metrics">
+            ${nonZero.map(renderRow).join('')}
+            <div class="bracket-zero-summary">
+              <div class="bracket-zero-items">
+                <span>✓ ${zeroList.map(m => m.shortZero).join(' · ')}</span>
+              </div>
+              <button type="button" class="bracket-zero-toggle" data-bracket-toggle-zeros="1">Show all 5 ▾</button>
+            </div>
           </div>
-          <div class="bracket-chips-wrap">${chipHtml(info.tutors)}</div>
-        </div>
-      </div>
+        `;
+      })()}
     `;
   }
 
@@ -2892,6 +3026,25 @@
       histBadge.hidden = uncommittedCount === 0;
       if (uncommittedCount > 0) histBadge.textContent = String(uncommittedCount);
     }
+
+    // UX #1: Live deck USD cost in Buy / Local button + Considering (N) filter pill
+    const buyBtn = document.getElementById('btn-open-buy');
+    if (buyBtn) {
+      const totalUsd = (deck.mainboard || []).reduce((s, c) => s + getCardPrice(c) * (c.qty || 1), 0);
+      buyBtn.textContent = totalUsd >= 1 ? `Buy · $${Math.round(totalUsd).toLocaleString()}` : 'Buy / Local';
+    }
+    const consCount = (deck.considering || []).reduce((s, c) => s + (c.qty || 1), 0);
+    const consPill = document.getElementById('filter-considering-pill');
+    if (consPill) {
+      consPill.hidden = consCount === 0;
+      consPill.textContent = `Considering (${consCount})`;
+    }
+    if (state.filter === 'considering' && consCount === 0) {
+      state.filter = 'all';
+    }
+    document.querySelectorAll('#filter-pills .pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.filter === state.filter);
+    });
     const over = stats.total - deck.targetSize;
     const cutBar = document.getElementById('cut-bar');
     const buildBar = document.getElementById('build-bar');
@@ -2959,8 +3112,69 @@
       }
     }
 
-    // Filter cards
+    // Filter cards (including UX #1 first-class Considering view)
     const q = state.search.trim().toLowerCase();
+    const canvas = document.getElementById('deck-canvas');
+    let html = '';
+
+    if (state.filter === 'considering') {
+      const filteredCons = (deck.considering || []).filter(c =>
+        !q || `${c.name} ${c.typeLine} ${(c.tags || []).join(' ')} mv:${c.cmc}`.toLowerCase().includes(q)
+      );
+      if (!filteredCons.length) {
+        html = '<div class="surface empty-msg">No Considering cards match this search.</div>';
+      } else if (state.layout === 'grid') {
+        html = `
+          <div class="card-group">
+            <h2 class="group-heading">Considering &amp; Cuts <span class="group-count">${filteredCons.reduce((s, c) => s + (c.qty || 1), 0)}</span></h2>
+            <div class="cards-grid">
+              ${filteredCons.map((c, idx) => `
+                <div class="card-tile ${c.id === state.selectedCardId ? 'selected' : ''}" data-card-id="${esc(c.id)}" title="${esc(c.name)}">
+                  ${cardImageHTML(c, 'card-img', idx < 12)}
+                  ${c.qty > 1 ? `<span class="tile-badge-left">×${c.qty}</span>` : ''}
+                  <div class="considering-tile-actions">
+                    <button type="button" class="btn btn-primary" data-restore-id="${esc(c.id)}">+ Add Back</button>
+                    <button type="button" class="btn btn-ghost" data-remove-considering-id="${esc(c.id)}" title="Remove ${esc(c.name)} from Considering" aria-label="Remove ${esc(c.name)}">×</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        html = `
+          <div class="list-columns">
+            <div class="list-group">
+              <h2 class="group-heading">Considering &amp; Cuts <span class="group-count">${filteredCons.reduce((s, c) => s + (c.qty || 1), 0)}</span></h2>
+              <div class="list-rows">
+                ${filteredCons.map(c => `
+                  <div class="list-row ${c.id === state.selectedCardId ? 'selected' : ''}" data-card-id="${esc(c.id)}">
+                    <div class="list-row-left">
+                      <img class="list-mini-art" src="${getCardImgUrl(c, 'art')}" alt="" loading="lazy" />
+                      <span class="list-qty">${c.qty || 1}×</span>
+                      <span class="list-name">${esc(c.name)}</span>
+                    </div>
+                    <div class="list-row-right">
+                      ${renderManaCost(c.cost)}
+                      <span class="considering-list-actions">
+                        <button type="button" class="tray-add-btn" data-restore-id="${esc(c.id)}">+ Add Back</button>
+                        <button type="button" class="row-cut-btn" data-remove-considering-id="${esc(c.id)}" title="Remove from Considering">×</button>
+                      </span>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      canvas.innerHTML = html;
+      attachImageFallbacks(canvas);
+      renderCardPreview(deck);
+      renderConsideringTray(deck);
+      return;
+    }
+
     const filtered = deck.mainboard.filter(c => {
       if (state.filter === 'creatures' && c.type !== 'Creature') return false;
       if (state.filter === 'lands' && c.type !== 'Land') return false;
@@ -2971,8 +3185,6 @@
     });
 
     const groups = groupCards(filtered);
-    const canvas = document.getElementById('deck-canvas');
-    let html = '';
 
     if (groups.length) {
       if (state.layout === 'grid') {
@@ -3268,15 +3480,21 @@
     const deck = getActiveDeck();
     const h = state.hand;
     if (!deck) return;
+    const switchedDeck = h.deckId !== deck.id;
     const lib = buildDeckPool(deck);
     h.deckId = deck.id;
     h.cards = lib.length >= 7 ? lib.splice(0, 7) : [];
     h.library = lib;
     h.played = [];
-    h.turn = 0;
+    h.turn = 1;
+    h.landsPlayed = 0;
+    h.landPlayedThisTurn = false;
+    h.manaTotal = 0;
+    h.manaAvailable = 0;
     h.mulligans = mullCount;
     h.pendingBottom = deck.format === 'commander' ? Math.max(0, mullCount - 1) : mullCount;
     h.selectedBottom = new Set();
+    if (switchedDeck) h.simResult = null;
     renderHand(deck);
   }
 
@@ -3296,10 +3514,87 @@
       showToast('No cards left to draw.');
       return;
     }
-    h.turn += 1;
     const next = h.library.shift();
     next.drawnTurn = h.turn;
     h.cards.push(next);
+    renderHand(deck);
+  }
+
+  function nextTurnGoldfish() {
+    const deck = getActiveDeck();
+    const h = state.hand;
+    if (!deck) return;
+    if (h.pendingBottom > 0) {
+      showToast(`Select ${h.pendingBottom} card(s) to put on the bottom first.`);
+      return;
+    }
+    h.turn = (h.turn || 1) + 1;
+    h.landPlayedThisTurn = false;
+    h.manaAvailable = h.manaTotal;
+    if (h.library.length) {
+      const next = h.library.shift();
+      next.drawnTurn = h.turn;
+      h.cards.push(next);
+    }
+    renderHand(deck);
+  }
+
+  function runSim1000Hands() {
+    const deck = getActiveDeck();
+    if (!deck) return;
+    const pool = [];
+    for (const c of deck.mainboard) {
+      if (c.isCommander) continue;
+      const isLand = c.type === 'Land';
+      const cmc = Number(c.cmc || 0);
+      for (let i = 0; i < (c.qty || 1); i++) {
+        pool.push({ isLand, cmc });
+      }
+    }
+    if (pool.length < 7) {
+      showToast('Add at least 7 library cards to run a 1,000-hand simulation.');
+      return;
+    }
+    const TRIALS = 1000;
+    const n = pool.length;
+    const drawN = Math.min(8, n);
+    let keepable = 0;
+    let turn2Play = 0;
+    let totalLands = 0;
+    const arr = pool.slice();
+
+    for (let t = 0; t < TRIALS; t++) {
+      // Partial Fisher-Yates for top 8 cards (< 10ms for 1,000 trials!)
+      for (let i = 0; i < drawN; i++) {
+        const j = i + Math.floor(Math.random() * (n - i));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+      let lands7 = 0;
+      let lands8 = 0;
+      let hasLowSpell = false;
+      for (let i = 0; i < drawN; i++) {
+        const card = arr[i];
+        if (card.isLand) {
+          if (i < 7) lands7 += 1;
+          lands8 += 1;
+        } else if (card.cmc <= 2) {
+          hasLowSpell = true;
+        }
+      }
+      totalLands += lands7;
+      if (lands7 >= 2 && lands7 <= 4) keepable += 1;
+      if (lands8 >= 1 && hasLowSpell) turn2Play += 1;
+    }
+
+    state.hand.simResult = {
+      deckId: deck.id,
+      trials: TRIALS,
+      keepPct: (keepable / TRIALS) * 100,
+      t2Pct: (turn2Play / TRIALS) * 100,
+      avgLands: totalLands / TRIALS
+    };
     renderHand(deck);
   }
 
@@ -3315,8 +3610,37 @@
     }
     const idx = h.cards.findIndex(c => c.uid === uid);
     if (idx === -1) return;
+    const card = h.cards[idx];
     if (h.turn === 0) h.turn = 1;
-    const [card] = h.cards.splice(idx, 1);
+
+    if (card.type === 'Land') {
+      if (h.landPlayedThisTurn) {
+        showToast(`Already played a land on Turn ${h.turn} — click Next Turn (+Draw & Untap).`);
+        return;
+      }
+      h.cards.splice(idx, 1);
+      h.landsPlayed += 1;
+      h.manaTotal += 1;
+      h.manaAvailable += 1;
+      h.landPlayedThisTurn = true;
+      h.played.push(card);
+      renderHand(deck);
+      return;
+    }
+
+    const cost = Math.max(0, Number(card.cmc || 0));
+    if (cost > h.manaAvailable) {
+      showToast(`Needs ${cost} mana (have ${h.manaAvailable}) — play a land or click Next Turn.`);
+      return;
+    }
+    h.cards.splice(idx, 1);
+    h.manaAvailable = Math.max(0, h.manaAvailable - cost);
+    // Mana rocks (Sol Ring / Signets / Ramp artifacts) add to next-turn mana pool
+    if (card.type === 'Artifact' && (card.tags || []).includes('Ramp')) {
+      const rockMana = normCardName(card.name) === 'sol ring' ? 2 : 1;
+      h.manaTotal += rockMana;
+      h.manaAvailable += rockMana;
+    }
     h.played.push(card);
     renderHand(deck);
   }
@@ -3365,6 +3689,12 @@
     document.getElementById('btn-new-hand').disabled = stats.lib < 7;
     document.getElementById('btn-mulligan').disabled = stats.lib < 7;
     document.getElementById('btn-draw').disabled = stats.lib < 7;
+    const nextTurnBtn = document.getElementById('btn-next-turn');
+    const simBtn = document.getElementById('btn-sim-1000');
+    const goldfishBar = document.getElementById('goldfish-bar');
+    if (nextTurnBtn) nextTurnBtn.disabled = stats.lib < 7;
+    if (simBtn) simBtn.disabled = stats.lib < 7;
+    if (goldfishBar) goldfishBar.hidden = stats.lib < 7;
 
     if (stats.lib < 7) {
       mullBar.hidden = true;
@@ -3417,7 +3747,29 @@
     attachImageFallbacks(spread);
 
     document.getElementById('hand-meta').textContent =
-      `Turn ${h.turn} · Mulligans: ${h.mulligans}${deck.format === 'commander' && h.mulligans === 1 ? ' (Free)' : ''} · Library: ${h.library.length}`;
+      `Turn ${h.turn || 1} · Mulligans: ${h.mulligans}${deck.format === 'commander' && h.mulligans === 1 ? ' (Free)' : ''} · Library: ${h.library.length}`;
+
+    const turnPill = document.getElementById('goldfish-turn-pill');
+    const landsPill = document.getElementById('goldfish-lands-pill');
+    const manaPill = document.getElementById('goldfish-mana-pill');
+    if (turnPill) turnPill.textContent = `Turn ${h.turn || 1}`;
+    if (landsPill) landsPill.textContent = `Lands: ${h.landsPlayed || 0}`;
+    if (manaPill) manaPill.textContent = `Mana: ${h.manaAvailable || 0} / ${h.manaTotal || 0}`;
+
+    const simReadout = document.getElementById('sim-1000-readout');
+    if (simReadout) {
+      if (h.simResult && h.simResult.deckId === deck.id) {
+        simReadout.hidden = false;
+        simReadout.innerHTML = `
+          <span class="sim-stat">Keepable (2–4 Lands): ${h.simResult.keepPct.toFixed(1)}%</span>
+          <span class="sim-stat aether">Turn-2 Play: ${h.simResult.t2Pct.toFixed(1)}%</span>
+          <span class="sim-stat muted">Avg Lands: ${h.simResult.avgLands.toFixed(2)}</span>
+        `;
+      } else {
+        simReadout.hidden = true;
+        simReadout.innerHTML = '';
+      }
+    }
 
     const playedEl = document.getElementById('played-chips');
     playedEl.innerHTML = h.played.length
@@ -4994,16 +5346,43 @@
     return { imported, updated, totalDecks: state.decks.filter(d => !d.isSample).length };
   }
 
-  function stampAccountOwnership(ownerId, syncState = 'synced') {
+  function stampAccountOwnership(ownerId, syncState = 'synced', options = {}) {
     const userDecks = state.decks.filter(d => !d.isSample);
+    let stampedCount = 0;
     userDecks.forEach(d => {
+      if (options.onlyUnownedOrSelf && d.ownerId !== null && d.ownerId !== undefined && d.ownerId !== ownerId) {
+        return;
+      }
       d.ownerId = ownerId || null;
       d.syncState = syncState || (ownerId ? 'synced' : 'local');
+      stampedCount += 1;
     });
     persistState({ silentSync: true, preserveTimestamp: true });
     renderAll();
     renderHistoryModal();
-    return userDecks.length;
+    return stampedCount;
+  }
+
+  function isolateAccountOnSignOut(signedOutUserId) {
+    if (!signedOutUserId) return 0;
+    const before = state.decks.length;
+    const removedIds = new Set();
+    state.decks = state.decks.filter(d => {
+      if (!d.isSample && d.ownerId === signedOutUserId) {
+        removedIds.add(d.id);
+        return false;
+      }
+      return true;
+    });
+    if (state.activeDeckId && removedIds.has(state.activeDeckId)) {
+      state.activeDeckId = null;
+      state.activeView = 'start';
+      state.selectedCardId = null;
+    }
+    persistState({ silentSync: true, preserveTimestamp: true });
+    renderAll();
+    renderHistoryModal();
+    return before - state.decks.length;
   }
 
   function getAccountPreferences() {
@@ -5055,6 +5434,7 @@
       exportPayload: buildAccountTransferPayload,
       importPayload: importAccountTransferPayload,
       stampOwnership: stampAccountOwnership,
+      isolateAccountOnSignOut,
       getPreferences: getAccountPreferences,
       applyPreferences: applyAccountPreferences,
       getUserDeckCount: () => state.decks.filter(d => !d.isSample).length,
@@ -5361,6 +5741,7 @@
         const found = state.startCmdrResults.find(c => c.name === name) || STARTER_COMMANDERS.find(c => c.name === name);
         if (found) {
           state.startCmdr = clone(found);
+          state.startCmdrUserPicked = true;
           if (!state.startNameTouched) document.getElementById('start-deck-name').value = found.name;
           renderStartScreen();
           showToast(`Selected ${found.name} as Commander.`);
@@ -5508,7 +5889,6 @@
       state.starterFilter = btn.dataset.starterFilter;
       renderDecksShelf();
     });
-    document.getElementById('btn-open-limit-break').addEventListener('click', () => selectDeck('precon-limit-break'));
     document.getElementById('start-cmdr-sort').addEventListener('change', e => {
       state.startCmdrSort = e.target.value;
       fetchCommandersLive();
@@ -5541,6 +5921,7 @@
       }
       // Desktop: Direct click-to-select (hover popover already previews on desktop)
       state.startCmdr = clone(found);
+      state.startCmdrUserPicked = true;
       if (!state.startNameTouched) {
         document.getElementById('start-deck-name').value = found.name;
       }
@@ -5578,7 +5959,6 @@
     document.getElementById('btn-export-txt').addEventListener('click', () => exportDeckToTxt(getActiveDeck()));
     document.getElementById('btn-import-txt').addEventListener('click', triggerTxtImport);
     document.getElementById('btn-hero-upload-txt').addEventListener('click', triggerTxtImport);
-    document.getElementById('btn-start-load-txt').addEventListener('click', triggerTxtImport);
     document.getElementById('btn-shelf-load-txt').addEventListener('click', triggerTxtImport);
 
     fileInput.addEventListener('change', async e => {
@@ -5786,6 +6166,8 @@
       if (cut) { e.stopPropagation(); cutCard(cut.dataset.cutId); return; }
       const restore = e.target.closest('[data-restore-id]');
       if (restore) { e.stopPropagation(); restoreCard(restore.dataset.restoreId); return; }
+      const remCons = e.target.closest('[data-remove-considering-id]');
+      if (remCons) { e.stopPropagation(); removeFromConsidering(remCons.dataset.removeConsideringId); return; }
       const qtyBtn = e.target.closest('[data-qty-id]');
       if (qtyBtn) { e.stopPropagation(); adjustCardQty(qtyBtn.dataset.qtyId, Number(qtyBtn.dataset.qtyDelta)); return; }
       const roleBtn = e.target.closest('[data-role-name]');
@@ -5816,6 +6198,11 @@
         renderAll();
         return;
       }
+      if (e.target.closest('[data-bracket-toggle-zeros]')) {
+        state.bracketShowAll = !state.bracketShowAll;
+        renderBracketPanel(d);
+        return;
+      }
       if (e.target.closest('#btn-copy-bracket')) {
         copyRule0BracketSummary(d);
         return;
@@ -5841,10 +6228,12 @@
       if (c) openMobileCardSheet(c, 'deck');
     });
 
-    // Sample Hand View
+    // Sample Hand & Goldfish View
     document.getElementById('btn-new-hand').addEventListener('click', () => dealHand(0));
     document.getElementById('btn-mulligan').addEventListener('click', mulliganHand);
     document.getElementById('btn-draw').addEventListener('click', drawCard);
+    document.getElementById('btn-next-turn').addEventListener('click', nextTurnGoldfish);
+    document.getElementById('btn-sim-1000').addEventListener('click', runSim1000Hands);
     document.getElementById('btn-confirm-mull').addEventListener('click', confirmBottom);
     document.getElementById('hand-spread').addEventListener('click', e => {
       const act = e.target.closest('[data-action]');
